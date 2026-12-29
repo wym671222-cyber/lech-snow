@@ -210,5 +210,3 @@ const RAPIER=(()=>{const exports={};
 
 return exports})();
 window.albumReady=false;window.albumDuration=50;
-const WINTER={"title":"雪落莱希","subtitle":"阿尔卑斯山的冬日","credit":"三维旅行相册","displayPlace":"奥地利 · 莱希","ending":"signature","wordmark":"LECH AM ARLBERG","prompt":"带我飞进雪谷，落在松林间。","question":"What stays with you?","reveal":"The hush between footsteps.","key":{"pan":"dawn","cover":"dawn","extra1":"extra1","extra2":"extra2","extra3":"extra3","polar":"dawn","day":"dawn","night":"dawn"},"ids":[0,1],"labels":["原景","雾效","日光","柔粉","蓝调","极光"],"extras":["extra1","extra2","extra3"]};
-const assets={"dawn":inlineResource(2),"extra1":inlineResource(3),"extra2":inlineResource(4),"extra3":inlineResource(5)};

@@ -331,13 +331,6 @@ function wireRide(){
 }
 const routeName=()=>{const s=snowBody;if(!s.slide||!s.onSlope)return '';const p=pisteNear(player.x,player.z,30);return p&&p.u>-p.left-1&&p.u<p.right+1?p.r.name+' · ':''};
 // ===== 选雪道：在冬季航拍上看清从哪里出发、滑到哪里，再出发。K 键或「选雪道」随时可以打开重选 =====
-const board={x0:-125,x1:1289,z0:-961,z1:70,at:'chair',base:null,places:[
- {id:'chair',run:0,name:'吊椅线',from:'山顶吊椅站',to:'村口公路桥',tip:'又宽又长，缓急相间，适合放开滑和起跳',go:()=>startRun(0)},
- {id:'red',run:1,name:'红缆车线',from:'缆车中段林边',to:'村东人行桥',tip:'道窄弯多，中段有一截陡坡',go:()=>startRun(1)},
- {id:'gates',run:0,name:'绕杆段',from:'吊椅线中段',to:'村口公路桥',tip:'旗杆一字排开，练漂移和 S 弯',go:()=>startGates()},
- {id:'west',name:'林间试滑',key:'Z',from:'村西林边',to:'村口雪路',tip:'短坡，树多，擦枝掉雪、撞树会失衡',go:()=>startPiste(true)},
- {id:'east',name:'东坡试滑',key:'X',from:'村东坡顶',to:'村口雪路',tip:'短坡，开阔，适合先熟悉转弯和刹车',go:()=>startPiste()}]};
-const placeOf=id=>board.places.find(p=>p.id===id);
 // 每个起点的路线和数字都从实际地形、雪道数据里量，不另写一份
 function surveyPlaces(){
  if(board.ready)return;board.ready=true;const G=ride.gate,round=v=>v>=950?(v/1000).toFixed(1)+' km':Math.round(v/10)*10+' m';
@@ -351,7 +344,6 @@ function surveyPlaces(){
   p.facts=[p.id==='gates'?G.n+' 根旗杆':round(p.long),'落差 '+Math.round(ya-yb)+' m',p.wide?'宽 '+p.wide.join('–')+' m':'海拔 '+p.top+' m']
  }
 }
-const boardAt=(k,x,z)=>[(x-board.x0)*k,(z-board.z0)*k];
 function boardBase(w){                                                                       // 底图：冬季航拍；航拍以外的村边补一层按地形明暗画的雪色
  if(board.base?.width===w)return board.base;const c=board.base=document.createElement('canvas'),k=w/(board.x1-board.x0);c.width=w;c.height=Math.round(k*(board.z1-board.z0));const g=c.getContext('2d'),at=(x,z)=>boardAt(k,x,z);
  g.fillStyle='#e4e9f0';g.fillRect(0,0,c.width,c.height);g.imageSmoothingQuality='high';const im=u.slopeTex.value.image,[a,b]=at(hill.x,hill.z);g.drawImage(im,a,b,(hill.x1-hill.x)*k,(hill.z1-hill.z)*k);
@@ -366,23 +358,7 @@ function boardBase(w){                                                          
  g.lineWidth=1.1*c.width/560;g.strokeStyle='rgba(24,38,58,.62)';for(const i of [0,5]){const P=valley.lifts[i].l.p;g.beginPath();P.forEach((q,j)=>g[j?'lineTo':'moveTo'](...at(q[0],q[1])));g.stroke()}
  return c
 }
-function paintBoard(){
- const c=q('pickMap').firstElementChild,b=c.getBoundingClientRect(),w=Math.round(clamp(b.width*min(2,window.devicePixelRatio||1),240,1600));if(!b.width)return;const base=boardBase(w),g=c.getContext('2d');c.width=w;c.height=base.height;
- const k=w/(board.x1-board.x0),s=w/b.width,at=(x,z)=>boardAt(k,x,z),line=(P,width,color,alpha=1)=>{g.globalAlpha=alpha;g.lineWidth=width*s;g.strokeStyle=color;g.lineJoin=g.lineCap='round';g.beginPath();P.forEach((q,i)=>g[i?'lineTo':'moveTo'](...at(q[0],q[1])));g.stroke();g.globalAlpha=1};
- g.drawImage(base,0,0);const sel=placeOf(board.at),tint=p=>p.run===0?'#1463c4':p.run===1?'#cf2a26':'#0f8a6a',font=(z,v=600)=>g.font=v+' '+z*s+'px "PingFang SC","Microsoft Yahei",system-ui,sans-serif';
- for(const p of [...board.places.filter(p=>p!==sel&&p.id!=='gates'),sel]){const on=p===sel;line(p.path,on?7:4,'#fff',on?1:.72);line(p.path,on?4:2,tint(p),on?1:.8)}
- for(const f of sel.poles||[]){const [x,y]=at(f.x,f.z);g.fillStyle=f.gate%2?'#1463c4':'#e02a2a';g.beginPath();g.arc(x,y,2.6*s,0,7);g.fill();g.lineWidth=s;g.strokeStyle='#fff';g.stroke()}
- // 选中路线上的方向箭头和终点
- {let run=0,next=34;const P=sel.path.map(q=>at(q[0],q[1])),total=P.reduce((a,q,i)=>a+(i?hypot(q[0]-P[i-1][0],q[1]-P[i-1][1]):0),0);if(total<60*s)next=total*.55/s;
-  for(let i=1;i<P.length;i++){const [x0,y0]=P[i-1],[x1,y1]=P[i],l=hypot(x1-x0,y1-y0);run+=l;if(run>=next*s&&run<total-10*s){next+=46;const a=atan2(y1-y0,x1-x0);g.save();g.translate(x1,y1);g.rotate(a);g.fillStyle='#fff';g.strokeStyle=tint(sel);g.lineWidth=1.6*s;g.beginPath();g.moveTo(6.5*s,0);g.lineTo(-4*s,5.2*s);g.lineTo(-1.6*s,0);g.lineTo(-4*s,-5.2*s);g.closePath();g.stroke();g.fill();g.restore()}}
-  const e=P.at(-1);g.fillStyle='#fff';g.strokeStyle=tint(sel);g.lineWidth=3*s;g.beginPath();g.arc(e[0],e[1],4.6*s,0,7);g.fill();g.stroke()}
- const tag=(text,x,y,z=11.5,side=1)=>{font(z);const w=g.measureText(text).width+12*s,h=(z+8)*s;x=clamp(side>0?x:x-w,3*s,c.width-w-3*s);y=clamp(y-h/2,3*s,c.height-h-3*s);g.fillStyle='rgba(14,30,52,.86)';g.beginPath();g.roundRect(x,y,w,h,h/2);g.fill();g.fillStyle='#fff';g.textAlign='left';g.textBaseline='middle';g.fillText(text,x+6*s,y+h/2+.5*s)};
- const [vx,vy]=at(8,-128);font(12,600);g.textAlign='center';g.textBaseline='middle';g.lineWidth=3.2*s;g.strokeStyle='rgba(240,245,251,.94)';g.strokeText('莱希村',vx,vy);g.fillStyle='#24354b';g.fillText('莱希村',vx,vy);
- for(const p of [...board.places.filter(p=>p!==sel),sel]){const on=p===sel,[x,y]=at(...p.path[0]),r=(on?12:9.5)*s;g.beginPath();g.arc(clamp(x,r+2*s,c.width-r-2*s),clamp(y,r+2*s,c.height-r-2*s),r,0,7);g.fillStyle=on?tint(p):'#fff';g.fill();g.lineWidth=(on?2.6:2)*s;g.strokeStyle=on?'#fff':tint(p);g.stroke();font(on?13:11.5,700);g.fillStyle=on?'#fff':tint(p);g.textAlign='center';g.fillText(board.places.indexOf(p)+1,clamp(x,r+2*s,c.width-r-2*s),clamp(y,r+2*s,c.height-r-2*s)+.5*s)}
- {const [x,y]=at(...sel.path[0]);if(sel.run!==undefined){tag('从这里出发',x-18*s,y+(y<30*s?6*s:0),11.5,-1);const [ex,ey]=at(...sel.path.at(-1));tag(sel.to,ex+11*s,ey,11.5)}else tag('从这里出发',x+18*s,y,11.5)}
- {const m=200*k,x=c.width-m-14*s,y=c.height-14*s;g.strokeStyle='#24354b';g.lineWidth=1.6*s;g.beginPath();g.moveTo(x,y-4*s);g.lineTo(x,y);g.lineTo(x+m,y);g.lineTo(x+m,y-4*s);g.stroke();font(10.5,500);g.fillStyle='#24354b';g.textAlign='center';g.fillText('200 米',x+m/2,y-9*s)}
- const me=at(player.x,player.z);if(me[0]>0&&me[0]<c.width&&me[1]>0&&me[1]<c.height){g.fillStyle='#ff8a1f';g.strokeStyle='#fff';g.lineWidth=2*s;g.beginPath();g.arc(me[0],me[1],5*s,0,7);g.fill();g.stroke()}
-}
+function paintBoard(){drawRouteMap(player,boardBase)}
 function choosePlace(id,go){
  const p=placeOf(id);if(!p)return;if(go||board.at===id&&go!==false){board.at=id;openPicker(false);if(trekking)setTrek(false);p.go();return}
  board.at=id;for(const b of q('pickList').children){const on=b.dataset.place===id;b.setAttribute('aria-checked',String(on));b.tabIndex=on?0:-1}

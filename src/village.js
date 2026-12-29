@@ -974,92 +974,65 @@ function packedSnow(str){
  geo.computeBoundingSphere();return geo;
 }
 
-// Standalone tree and rail meshes. Data, maps and code live in the same file.
+// Tree and rail materials retain their original draw order. See tools/models.py.
 // CC0 1.0 • https://tevy.dev/models/snowy-spruce and /models/snowy-pine
 // CC0 1.0 • https://mint.gg/free-3d-models/wooden-post-and-rail-fence
 const closeAssets={},closeRoots=[];
 async function decodeCloseObjects(models){
-  const lumber=new Image();
-  lumber.src=await grainURI;await lumber.decode();
-  coniferIce["pine-full"]=await coniferIce["pine-full"];
-  const oak=new T.Texture(lumber);oak.wrapS=oak.wrapT=T.RepeatWrapping;
-  oak.anisotropy=8;oak.flipY=false;oak.needsUpdate=true;closeAssets.detail=oak;renderer.initTexture(oak);
-  await Promise.all(Object.entries(models).map(async ([id,b64])=>{
-    const block=await unpack.block(b64);
-    const header=new DataView(block.buffer),end=20+header.getUint32(12,true);
-    const gltf=JSON.parse(new TextDecoder().decode(block.subarray(20,end)));
-    const offset=i=>end+8+(gltf.bufferViews[i].byteOffset||0);
-    const atlas=await Promise.all(gltf.images.map(async row=>{
-      const k=row.bufferView,start=offset(k);
-      const im=new Image(),bytes=block.subarray(start,start+gltf.bufferViews[k].byteLength);
-      const url=URL.createObjectURL(new Blob([bytes],{type:row.mimeType}));
+  const detail=async()=>{
+    const lumber=new Image();
+    lumber.src=await grainURI;await lumber.decode();
+    const oak=new T.Texture(lumber);oak.wrapS=oak.wrapT=T.RepeatWrapping;
+    oak.anisotropy=8;oak.flipY=false;oak.needsUpdate=true;closeAssets.detail=oak;renderer.initTexture(oak);
+  };
+  const ice=async()=>{coniferIce['pine-full']=await coniferIce['pine-full']};
+  const decode=async([id,input])=>{
+    const block=await unpack.mesh(input);
+    const base=4+new DataView(block.buffer).getUint32(0,true);
+    const model=JSON.parse(new TextDecoder().decode(block.subarray(4,base)));
+    const atlas=await Promise.all(model.images.map(async([offset,size,mimeType])=>{
+      const im=new Image(),bytes=block.subarray(base+offset,base+offset+size);
+      const url=URL.createObjectURL(new Blob([bytes],{type:mimeType}));
       try{im.src=url;await im.decode()}finally{URL.revokeObjectURL(url)}
       const t=new T.Texture(im);
       t.wrapS=t.wrapT=T.RepeatWrapping;t.flipY=false;t.anisotropy=id==='rail'?8:4;
       t.needsUpdate=true;
       return t;
     }));
-    const get=(info,color=false)=>{
-      if(!info)return null;
-      const tex=atlas[gltf.textures[info.index].source];
+    const get=(i,color=false)=>{
+      if(i==null)return null;
+      const tex=atlas[i];
       if(color)tex.colorSpace=T.SRGBColorSpace;
       return tex;
     };
-    const view=k=>{
-      const a=gltf.accessors[k],n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type];
-      const ArrayType={5126:Float32Array,5123:Uint16Array,5125:Uint32Array}[a.componentType];
-      // Retaining a view of the whole GLB would also keep its embedded image bytes.
-      return new T.BufferAttribute(new ArrayType(block.buffer,offset(a.bufferView)+(a.byteOffset||0),n*a.count).slice(),n);
+    const view=([offset,count,type,width])=>{
+      const ArrayType={5126:Float32Array,5123:Uint16Array,5125:Uint32Array}[type];
+      if(width!==1)return new T.BufferAttribute(new ArrayType(block.buffer,base+offset,count*width).slice(),width);
+      const values=new ArrayType(count),dest=new Uint8Array(values.buffer);
+      const stride=ArrayType.BYTES_PER_ELEMENT*width;
+      let at=base+offset;
+      for(let i=0;i<stride;i++)for(let j=i;j<dest.length;j+=stride)dest[j]=block[at++];
+      return new T.BufferAttribute(values,width);
     };
-    const parts=[];
-    for(const mesh of gltf.meshes)for(const pr of mesh.primitives){
-      const m=gltf.materials[pr.material],p=m.pbrMetallicRoughness;
-      const g=new T.BufferGeometry();
-      for(const [key,name] of Object.entries({POSITION:'position',NORMAL:'normal',TEXCOORD_0:'uv',COLOR_0:'color'})){
-        if(key in pr.attributes)g.setAttribute(name,view(pr.attributes[key]));
+    closeAssets[id]=model.parts.map(part=>{
+      const {tag,base,attributes,index}=part;
+      const surface={map:get(part.color,true),normalMap:get(part.normal),orm:get(part.orm)};
+      let geometry=null;
+      if(attributes){
+        geometry=new T.BufferGeometry();
+        for(const [key,name] of Object.entries({POSITION:'position',NORMAL:'normal',TEXCOORD_0:'uv',COLOR_0:'color'})){
+          if(key in attributes)geometry.setAttribute(name,view(attributes[key]));
+        }
+        geometry.setIndex(view(index));geometry.computeBoundingBox();geometry.computeBoundingSphere();
       }
-      g.setIndex(view(pr.indices));g.computeBoundingBox();g.computeBoundingSphere();
-      const surface={map:get(p.baseColorTexture,true),normalMap:get(m.normalTexture),orm:get(p.metallicRoughnessTexture)};
-      parts.push({geometry:g,tag:mesh.name||id,surface,base:p.baseColorFactor||[1,1,1,1]});
-    }
-    closeAssets[id]=parts;
-  }));
+      return {geometry,tag,surface,base};
+    });
+  };
+  await Promise.all([detail(),ice(),...Object.entries(models).map(decode)]);
 }
 // Accumulated snow receives the same sun, sky and mist as the ground.
 // Diffuse transmission keeps the thin edges cool in the shade.
-function driftMaterial(branch,part){
- const mat=new T.MeshStandardMaterial({
-   roughness:.97,metalness:0,side:T.DoubleSide,vertexColors:true,
-   map:part?.surface.map||null,normalMap:part?.surface.normalMap||null,
-   normalScale:new T.Vector2(.28,.28)
- });
- mat.customProgramCacheKey=()=>branch?'branchIce':'timberIce';
- mat.onBeforeCompile=s=>{
-   Object.assign(s.uniforms,{grainMap:u.snowGrain,hazeLevel:u.haze,snowFill:u.groundShade,groundLight:u.snowTint});
-   s.vertexShader='varying vec3 icePlace;\n'+s.vertexShader.replace('#include <begin_vertex>',`
-    #include <begin_vertex>
-    vec4 localIce=vec4(position,1.);
-    #ifdef USE_INSTANCING
-       localIce=instanceMatrix*localIce;
-    #endif
-    icePlace=(modelMatrix*localIce).xyz;
-   `);
-   s.fragmentShader='uniform sampler2D grainMap; uniform float hazeLevel; uniform vec3 snowFill,groundLight; varying vec3 icePlace;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
-    vec2 grainPoint=icePlace.xz+icePlace.y*vec2(.437,-.716);
-    float powder=texture2D(grainMap,grainPoint*.396).b-.5;
-    float textureFlake=texture2D(grainMap,grainPoint*2.33).b-.5;
-    float upNormal=inverseTransformDirection(normal,viewMatrix).y;
-    vec3 reflected=pow(mix(snowFill,groundLight,.24+.22*upNormal),vec3(2.2));
-    vec3 scatter=reflected*diffuseColor.rgb;
-    outgoingLight=mix(outgoingLight,scatter,${branch?'.267':'.419'});
-    outgoingLight*=${branch?'mix(vec3(.90,1.,1.13),vec3(1.04,1.032,.935),smoothstep(.20,.62,dot(outgoingLight,vec3(.2126,.7152,.0722))))':'vec3(1.057,1.025,1.0)'}*(1.+.103*powder+.059*textureFlake);
-    outgoingLight+=vec3(.018,.026,.049)*diffuseColor.rgb;
-    outgoingLight*=1.+.17*powder+.116*textureFlake;
-    #include <opaque_fragment>
-   `);
- };
- return mat;
-}
+function driftMaterial(branch,part){return snowCover.drift(branch,part,u)}
 function installConifers(parent){
  const sets=new Map(),counts={pine:0,spruce:0};
  for(const [x,y,z,h] of closeRoots){
@@ -1084,7 +1057,7 @@ function installConifers(parent){
      const green=tag==='needles',ice=tag==='snow';
      const grown=model==='spruce'&&tag!=='trunk';if(grown&&part!==closeAssets.spruce.find(p=>p.tag===tag))continue;
      const g=ice&&!grown?packedSnow(coniferIce[model+'-full']):part.geometry,thin=g;
-     const attr=g.attributes.position,color=g.attributes.color;
+     const attr=g?.attributes.position,color=g?.attributes.color;
      // Keep the original painted occlusion and darken boughs sheltered by
      // the higher branches, leaving bright powder on the exposed tips.
      if(!grown)for(let i=0;i<attr.count;i++){
@@ -1101,23 +1074,7 @@ function installConifers(parent){
        color:green?new C(.85,.95,1.1):new C(...base.slice(0,3))
      });
      if(green){
-       mat.onBeforeCompile=s=>{
-          s.uniforms.dusted={value:u.snowGrain.value};
-          s.vertexShader='varying vec3 bud;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbud=position;');
-          s.fragmentShader='varying vec3 bud;uniform sampler2D dusted;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
-            outgoingLight+=vec3(.004,.009,.013)+diffuseColor.rgb*vec3(.16,.19,.26);
-            vec3 pineN=inverseTransformDirection(normal,viewMatrix);
-            float frostTip=smoothstep(.16,.9,pineN.y);
-            vec3 budN=abs(cross(dFdx(bud),dFdy(bud)));vec2 mossUV=budN.y>=max(budN.x,budN.z)?bud.xz:budN.x>budN.z?bud.zy:bud.xy;
-            float dust=texture2D(dusted,mossUV*.207).b;
-            float flakes=texture2D(dusted,mossUV*.72).b;
-            float flecks=smoothstep(.508,.747,.66*dust+.34*flakes+.073*frostTip);
-            float rims=smoothstep(.19,.77,abs(pineN.y));
-            outgoingLight+=vec3(.116,.146,.188)*rims*(.04+.95*flecks);
-            outgoingLight+=vec3(.206,.253,.344)*flecks*flecks;
-            #include <opaque_fragment>
-          `);
-       };
+       snowCover.dust(mat,u);
      }
      for(const [name,set] of sets){
        if(set.model!==model)continue;
@@ -1137,10 +1094,8 @@ function installConifers(parent){
 
 // Split the Mint asset at a timber section and join the through-rails
 // into a shared post, without overlaying a second post at the joints.
-const railPath=[[2.6,8.26],[4.44,8],[6.12,7.54],[6.25,5.43],[6.38,3.24],[6.52,1.18],[6.72,-.97]];
 function snowBarrier(){
  const {geometry:src,surface}=closeAssets.rail[0];
- const g=new T.Group();g.name='Timber snow guard';
  const weathered=new T.MeshStandardMaterial({
    color:new C(.682,.576,.49),roughness:.99,metalness:.72,map:surface.map,
    normalMap:surface.normalMap,normalScale:new T.Vector2(1.14,1.14),
@@ -1158,150 +1113,7 @@ function snowBarrier(){
      diffuseColor.rgb+=vec3(.009,.013,.02)*(1.-patina);
    `);
  };
- // Metal hardware in relief catches the cold skylight on each iron strap.
- const hardware=[];
- function pin(x,y,z,nx,nz,phase){
-   const up=new V(0,1,0),axis=new V(nx,0,nz);
-   const item=new T.Object3D();
-   item.quaternion.setFromUnitVectors(up,axis);
-   item.rotateY(phase);
-   for(const [size,depth,d,kind] of [[.039,.012,.144,0],[.026,.024,.157,1],[.015,.005,.169,0]]){
-     item.position.set(x+nx*d,y,z+nz*d);item.scale.set(size,depth,size);item.updateMatrix();
-     hardware.push([item.matrix.clone(),kind]);
-   }
- }
- const pile={p:[],c:[],ix:[]};
- const put=(x,y,z,tone)=>{
-   pile.p.push(x,y,z);pile.c.push(tone,tone,tone);return pile.p.length/3-1;
- };
- function bridge(idx,a,b,c,d){idx.push(a,b,d,d,b,c)}
- function cap(x,y,z,w,d,seed){
-   const n=44,k=13;
-   for(let i=0;i<=k;i++){
-     const t=i/k,phi=-.563+2.112*t;
-     for(let j=0;j<n;j++){
-       const theta=j*2*PI/n,cr=cos(theta),sr=sin(theta);
-       const a=Math.sign(cr)*pow(abs(cr),.61),b=Math.sign(sr)*pow(abs(sr),.59);
-       const ripple=.062*sin(3*theta+seed)+.041*sin(7*theta+.31*seed)+.023*cos(11*theta-seed*.59);
-       const spread=(1.+.89*ripple)*pow(cos(phi),.89);
-       const X=x+w*a*spread+.009*sin(phi+seed),Z=z+d*b*spread;
-       const Y=y;
-       const roof=.080+.015*sin(seed*.41);
-       const drift=roof*sin(phi)+.012*sin(.73*seed+Z*19)*cos(X*17.4)+.003*sin(47.*X+seed+13.*Z);
-       const idx=put(X,Y+drift+roof*ripple*1.08*cos(phi)*cos(phi),Z,.64+.36*sm(.04,.73,t));
-       const next=j===n-1?idx-n+1:idx+1;
-       if(i)bridge(pile.ix,idx-n,idx,next,next-n);
-     }
-   }
-   const top=put(x+.009*sin(PI*.5+seed),y+(.080+.015*sin(seed*.41))+.012*sin(.73*seed+z*19)*cos(x*17.4)+.003*sin(47*x+seed+13*z),z,1);
-   for(let j=0;j<n;j++)pile.ix.push(top,top-n+((j+1)%n),top-n+j);
- }
-
- for(const side of [-1,1]){
-   const pts=railPath.map(([dx,z],i)=>{
-     const x=side*dx,y=heightAt(x,z),top=y+.897+.046*sin(i*11+side);
-     const s=i+36*side;
-     cap(x,top-.014,z,.136,.154,s);
-
-     return new V(x,top,z);
-   });
-   for(let i=1;i<pts.length;i++){
-     const a=pts[i-1],b=pts[i],dx=b.x-a.x,dz=b.z-a.z,len=hypot(dx,dz);
-     const tx=dx/len,tz=dz/len,nx=side*tz,nz=-side*tx;
-     const phase=i*8.08+side*32,sy=.901+.01*cos(phase),sz=.865;
-     const floorAt=t=>mix(a.y,b.y,t)-.60*sy;
-     for(const yy of [.294,-.311]){
-       pin(b.x-tx*.007,floorAt(1)+sy*yy,b.z-tz*.007,nx,nz,phase+yy);
-       if(i===1)pin(a.x+tx*.007,floorAt(0)+sy*yy,a.z+tz*.007,nx,nz,phase-yy);
-     }
-     const pos=src.attributes.position,normal=src.attributes.normal;
-     const span=.777,far=.777,geo=new T.BufferGeometry();
-     const coords=new Float32Array(pos.count*3),norm=new Float32Array(pos.count*3);
-     const colors=new Float32Array(pos.count*3),timber=new Float32Array(pos.count*3);
-     const stretch=(len-(i===1?.39:.195))/(i===1?1.164:1.099);
-     const tone=.91+.081*sin(phase);
-     for(let j=0;j<pos.count;j++){
-       const u=-side*pos.getX(j),v=(pos.getZ(j)+.024)*sz;
-       // Scale only the unsupported portion of the beam.
-       const d=u>.582?len+(u-far):i===1&&u<-.582?u+span:len-.195+(u-.582)*stretch;
-       const t=clamp(d/len,0,1);
-       const y=floorAt(t)+pos.getY(j)*sy;
-       coords[3*j]=a.x+tx*d+nx*v;coords[3*j+1]=y;coords[3*j+2]=a.z+tz*d+nz*v;
-       const X=-side*normal.getX(j),Y=normal.getY(j),Z=normal.getZ(j);
-       norm[3*j]=X*tx+Z*nx;norm[3*j+1]=Y;norm[3*j+2]=X*tz+Z*nz;
-       const ao=tone*(.63+.37*sm(-.494,-.245,pos.getY(j)));
-       const yy=pos.getY(j);
-       const pick=(s,k)=>.116+.112*((s+k*3+side+12)%7);
-       const post=(u>.644 || (i===1&&u<-.641));
-       const level=yy>.14?0:yy<-.159?2:1;
-       const across=post?clamp((u>0?u-.776:u+.776)*.369+.11*v,-.049,.049):(yy-[.285,-.009,-.302][level])*.66+.08*v;
-       const panel=post?pick(i,u>0?1:2):pick(i+1,level);
-       timber[3*j]=panel+clamp(across,-.049,.049);
-       timber[3*j+1]=(post?yy*.53:d*.422)+.34*i+.142*level*(post?0:1);
-       const ledge=post?sm(.45,.38,yy):sm(.01,.06,[.352,.05,-.241][level]-yy);
-       const joint=post?1.:sm(.071,.245,min(abs(d),abs(d-len)));
-       timber[3*j+2]=(.76+.24*ledge)*(.69+.31*joint);
-       colors[3*j]=ao;colors[3*j+1]=ao;colors[3*j+2]=ao;
-     }
-     const indices=[],ix=src.index.array;
-     for(let j=0;j<ix.length;j+=3){
-       if(i>1 && (side*pos.getX(ix[j])>.57 || side*pos.getX(ix[j+1])>.57 || side*pos.getX(ix[j+2])>.57))continue;
-       indices.push(ix[j],ix[j+1],ix[j+2]);
-     }
-     geo.setAttribute('position',new T.BufferAttribute(coords,3));
-     geo.setAttribute('normal',new T.BufferAttribute(norm,3));
-     geo.setAttribute('uv',src.attributes.uv);
-     geo.setAttribute('timber',new T.BufferAttribute(timber,3));
-     geo.setAttribute('color',new T.BufferAttribute(colors,3));geo.setIndex(indices);
-     const plank=new T.Mesh(geo,weathered);
-     plank.name='Mint • post and rail '+side+' / '+i;
-     plank.castShadow=plank.receiveShadow=true;
-     g.add(plank);
-     // The top rail catches the most snowfall. Lower beams are sheltered.
-     for(const [layer,high,amount] of [[0,.352,.053],[1,.05,.032],[2,-.241,.023]]){
-       const slices=68,rings=14,stage=phase+12*layer;
-       for(let j=0;j<=slices;j++){
-         const t=j/slices,along=t*len;
-         const lie=.87+.12*sin(8.12*along+stage)+.097*sin(23.95*along-stage)+.046*cos(61*along+phase);
-         const cover=layer===0?.93:.61+.47*sm(-.91,.83,sin(along*5.21+stage)+.47*cos(16*along+stage)+.4-layer*.15);
-         const edge=.45+.55*sm(0,.083,min(t,1.-t));
-         const rise=amount*lie*cover*edge;
-         const width=(.028+rise*.42)*(.72+.28*lie);
-         const mid=floorAt(t)+high*sy-.0028;
-         for(let k=0;k<=rings;k++){
-           const q=k/rings,phi=(q-.5)*4.21;
-           const v=.014+.0042*sin(14*along+stage)+(width+.003*sin(33*along+stage))*sin(phi);
-           const variation=.0026*cos(77.92*along+phi*4.5+stage)+.0033*sin(41.9*along+3.12*phi);
-           const y=mid+rise*cos(phi)+variation-.013*sm(1.25,2.10,abs(phi));
-           const tint=.55+.45*sm(-.27,.65,cos(phi));
-           const idx=put(a.x+tx*along+nx*v,y,a.z+tz*along+nz*v,tint);
-           if(k&&j){
-             const old=idx-rings-1;
-             if(side>0)bridge(pile.ix,old-1,idx-1,idx,old);
-             else bridge(pile.ix,old-1,old,idx,idx-1);
-           }
-         }
-       }
-     }
-   }
- }
- const geometry=new T.BufferGeometry();
- geometry.setAttribute('position',new T.Float32BufferAttribute(pile.p,3));
- geometry.setAttribute('color',new T.Float32BufferAttribute(pile.c,3));
- geometry.setIndex(pile.ix);geometry.computeVertexNormals();
- pile.p.length=pile.c.length=pile.ix.length=0;
- const cover=new T.Mesh(geometry,driftMaterial(false));
- cover.name='Wind-deposited powder';cover.castShadow=cover.receiveShadow=true;
- g.add(cover);
- for(const kind of [0,1]){
-   const rows=hardware.filter(row=>row[1]===kind);
-   const metal=new T.MeshStandardMaterial({color:kind?0x908e85:0x625d55,roughness:.67,metalness:.36});
-   const bolts=new T.InstancedMesh(new T.CylinderGeometry(.93,1,1,kind?6:20),metal,rows.length);
-   bolts.name=kind?'Weathered bolt heads':'Dark washers';
-   rows.forEach(([matrix],i)=>bolts.setMatrixAt(i,matrix));
-   bolts.receiveShadow=true;bolts.castShadow=true;g.add(bolts);
- }
- scene.add(g);
+ scene.add(snowForms.barrierMesh(src,heightAt,weathered,driftMaterial(false)));
 }
 
 // The end posts leave an opening at the trailhead.

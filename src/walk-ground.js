@@ -69,8 +69,9 @@
     for (const [x, z, hx, hz, r, low, high, yaw] of boxes) {
       insert(x / 1000, z / 1000, hx / 1000, hz / 1000, r / 1000, low / 1000, high / 1000, yaw / 10000);
     }
+    const walkLimit=data.walkLimit??front;
     const boundX = x => clamp(x, left + radius, right - radius);
-    const boundZ = z => clamp(z, front + radius, back - radius);
+    const boundZ = z => clamp(z, walkLimit + radius, back - radius);
     function move(x, z, dx, dz) {
       x = boundX(x);
       z = boundZ(z);
@@ -107,6 +108,6 @@
       }
       return [x, z];
     }
-    return {height, move, trailX: trail ? trailX : null, radius, bounds, left, right, front, back, step: 1 / density};
+    return {height, move, trailX: trail ? trailX : null, radius, bounds, left, right, front, back,walkLimit,step: 1 / density};
   };
 })();

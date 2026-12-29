@@ -1,10 +1,72 @@
+// These placement rules must already exist when the first forest grows.
+// Keep their random sequence identical for the full scene and collision map.
+const {skiStart,pisteAxis,pisteWidth,snowTemp,clearPiste,standKeep,standEdge}=(()=>{
+ const {floor,sin,cos,abs,hypot}=Math;
+ const sat=x=>Math.min(1,Math.max(0,x)),sm=(a,b,x)=>{const t=sat((x-a)/(b-a));return t*t*(3-2*t)};
+// Alpine • wind-settled snow. Triangular noise avoids axis-aligned patches
+// both on the slope and in the small banks beside the walking trail.
+const snowPerm=(()=>{
+ const a=new Uint8Array(512);let seed=19227;
+ for(let i=0;i<256;i++)a[i]=i;
+ for(let i=255;i>0;i--){
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  const j=seed%(i+1),v=a[j];a[j]=a[i];a[i]=v;
+ }
+ a.set(a.subarray(0,256),256);return a;
+})();
+function snowCorner(i,j,x,z){
+ let r=.5-x*x-z*z;
+ if(r<=0)return 0;
+ const h=snowPerm[(i&255)+snowPerm[j&255]]&7;
+ const a=h&1?-x:x,b=h&2?-z:z;
+ r*=r;
+ return r*r*(h&4?(a+b)*.70710678:h&1?b:(h&2?-x:x));
+}
+function snowTemp(x,z){
+ const s=(x+z)*.366025404,i=floor(x+s),j=floor(z+s),t=(i+j)*.211324865,
+ a=x-i+t,b=z-j+t,p=a>b?1:0,q=1-p;
+ return 42*(snowCorner(i,j,a,b)+snowCorner(i+p,j+q,a-p+.211324865,b-q+.211324865)
+   +snowCorner(i+1,j+1,a-.57735027,b-.57735027));
+}
+// Positive Z is uphill. The open, marked face drains towards the village.
+const skiStart = {x:46.7,z:45,yaw:0,pitch:-.42};
+function pisteAxis(z) {
+  return skiStart.x + 1.1*sin(.061*z-.7) - .54*cos(.104*z);
+}
+function pisteWidth(z) {
+  return 10.45+.88*sin(.142*z)+.52*cos(.069*z)+2.55*sm(-10,-42,z);
+}
+function clearPiste(x,z) {
+  if (z < -68 || z > 58) return false;
+  if (abs(x-pisteAxis(z)) < pisteWidth(z) + 2.4 + 1.85*snowTemp(x*.07,z*.071)) return true;
+  // The other face has a narrower unmarked glade.
+  return z > -53 && abs(x+49+3*sin(z*.07)) < 6.45 + 2.24*cos(.106*z);
+}
+// 观景台后方原有密林是 57×60 m 的硬边方块：按噪声收出不规则林缘、林窗。建林时逐棵判断，
+// 未通过的树不生成树冠、树干、树影与碰撞体（四者同一判据）；随机序列照常消耗，其余树位不变。
+function standEdge(x,z){
+ const n=snowTemp(x*.045+3,z*.045-7)+.5*snowTemp(x*.11,z*.11+5);
+ return 1.02-hypot(x/31,(z-40)/37)-.55*n                                                     // >0 在林内，数值越大越靠里
+}
+function standKeep(x,z){return standEdge(x,z)>.10*(1+snowTemp(x*1.9+11,z*1.9-4)*2.6)}
+
+ return {skiStart,pisteAxis,pisteWidth,snowTemp,clearPiste,standKeep,standEdge};
+})();
+const noiseGL=`
+float hash21(vec2 p){
+ vec3 v=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);
+}
+float gn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash21(i),hash21(i+vec2(1,0)),f.x),mix(hash21(i+vec2(0,1)),hash21(i+1.),f.x),f.y);}
+float fb(vec2 p){return .54*gn(p)+.26*gn(p*2.09+13.)+.13*gn(p*4.21+61.)+.07*gn(p*9.2);}
+float sq(float x){return x*x;}
+float g(float x,float r){return exp(-sq(x/r));}`;
 
 /* A winter stand for the Alpine lookout. World units are metres, Y is up.
    The shared foliage sheet is painted once, in memory, at load. */
 
   // The instanced grove has constant UVs. Evaluate the relief in metres,
   // scrolling across instances via their real position, never the camera.
-  function winterBark(white,mat,card=false){
+  function winterBark(white,mat,card=false,rind=null){
     const prior=mat.onBeforeCompile;
     mat.customProgramCacheKey=()=>card?'winter-stand-1':white?'winter-birch-1':'winter-spruce-1';
     mat.onBeforeCompile=(shader,renderer)=>{
@@ -18,7 +80,7 @@
        #endif
        treeWorld=(modelMatrix*limb).xyz;
       `);
-      shader.uniforms.rind={value:u.snowGrain.value};
+      shader.uniforms.rind={value:rind||u.snowGrain.value};
       const cracks=white?`
         // White paper bark. Broken lenticels, deep patches on the outer
         // skin, and lighter ridges immediately above the peeling edges.
@@ -79,7 +141,9 @@
   }
 
 
-function buildForest(THREE,scene,heightAt){
+function buildForest(THREE,scene,heightAt,opening=null){
+  const roots=opening?[]:closeRoots;
+  const smooth=opening?(a,b,x)=>{const t=Math.min(1,Math.max(0,(x-a)/(b-a)));return t*t*(3-2*t)}:sm;
   const T=THREE, group=new T.Group();
   group.name='Alpine • winter woodland';
   let seed=0x143b6889;
@@ -268,7 +332,7 @@ function buildForest(THREE,scene,heightAt){
        #endif
        winterWorld=(modelMatrix*branch).xyz;
      `);
-     shader.uniforms.timberSun=u.warm;
+     shader.uniforms.timberSun=opening?{value:opening.warm}:u.warm;
      shader.fragmentShader='varying vec3 winterWorld; uniform float timberSun;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
        vec3 p=winterWorld;
        float inside=smoothstep(6.,10.,p.z);
@@ -284,7 +348,7 @@ function buildForest(THREE,scene,heightAt){
      `);
      shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',T.ShaderChunk.normal_fragment_begin.replace('normal *= faceDirection;',''));
   };
-  winterBark(true,foliageMat,true);
+  winterBark(true,foliageMat,true,opening?.grain);
   const trunkMat=new T.MeshLambertMaterial({map:woodMap,side:T.DoubleSide,vertexColors:true});
   const shadowMat=new T.MeshBasicMaterial({side:T.DoubleSide,vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2,fog:false});
   const batch=()=>({p:[],n:[],uv:[],rgb:[],i:[]});
@@ -393,7 +457,7 @@ function buildForest(THREE,scene,heightAt){
         if(t<.15)len*=.89;
         let drop=len*(rng(-.44,-.026)+.36*t)+.33*t**8;
         // Directly generated (non-instanced) trees at the old lookout.
-        if((x!==0||z!==0)&&t*h<3.1)registerBough(x,z,origin(t),origin(t).add(v(l*len,drop,r*len)),.19*len);
+        if(!opening&&(x!==0||z!==0)&&t*h<3.1)registerBough(x,z,origin(t),origin(t).add(v(l*len,drop,r*len)),.19*len);
         const root=origin(t);
         if(root.y+drop<y+.25)drop=y+.27-root.y;
         let heading=v(l*len,drop,r*len);
@@ -448,7 +512,7 @@ function buildForest(THREE,scene,heightAt){
         let near=v(l*len*.43,height*.27,r*len*.41).add(root);
         let mid=v(l*len*.77,height*.68,r*len*.71).add(root);
         const top=v(l*len,height,r*len).add(root);
-        if((x!==0||z!==0)&&t*H<3.1)registerBough(x,z,root,mid,.085*len);
+        if(!opening&&(x!==0||z!==0)&&t*H<3.1)registerBough(x,z,root,mid,.085*len);
         const w=rad*.32*sh*(1.1-t*.6);
         cylinder([root,near,mid,top],[w,w*.78,w*.45,.003],j%4!==0,fine?5:4,.81);
         for(let n=0;n<(fine?3:2);n++){
@@ -526,7 +590,7 @@ function buildForest(THREE,scene,heightAt){
   const trees=[];
   const tallStand=[],treeLightRoots=[];
   const farStand=[],plant=(x,z,h,white,detail)=>{if(clearPiste(x,z))return;const gone=detail===0&&(z>7&&abs(x)<29?!standKeep(x,z):white);
-    const lane=3.14*sm(12.4,18.55,z)*(1-sm(21,26,z));
+    const lane=3.14*smooth(12.4,18.55,z)*(1-smooth(21,26,z));
     if(z>7.0&&z<24&&abs(x-lane)<3.32){
      // An open flight line through the grove. Saplings stay below the lens.
      if(abs(x-lane)<2.31||h<3.6)return;
@@ -540,7 +604,7 @@ function buildForest(THREE,scene,heightAt){
       crowns=batch();trunks=batch();
       fir(x,z,h,detail===2);
       crowns=oldCrowns;trunks=oldTrunks;
-      closeRoots.push([x,heightAt(x,z),z,h]);
+      roots.push([x,heightAt(x,z),z,h]);
       return;
     }
     if(detail===0&&z>7&&abs(x)<29){
@@ -668,7 +732,7 @@ function buildForest(THREE,scene,heightAt){
     obj.rotation.y=rand()*tau;obj.scale.set(wide,scale,wide);obj.updateMatrix();
     const exposure=rng(.78,1.28);
     if(gone)continue;
-    if(kind<8 && hypot(x,z-4)<13.8)closeRoots.push([x,heightAt(x,z),z,h]);
+    if(kind<8 && hypot(x,z-4)<13.8)roots.push([x,heightAt(x,z),z,h]);
     else types[kind].push([obj.matrix,exposure]);
   }
   for(let n=0;n<types.length;n++){
@@ -687,6 +751,7 @@ function buildForest(THREE,scene,heightAt){
     }
   }
   trunks=originalTrunks;crowns=originalCrowns;
+  if(opening){scene.add(group);return group}
   // 林缘向外接续、滑雪道外侧补几丛（补建），让雪道像从林中穿过；自带随机数，不影响其他树位
   {let q=0x51f3a7;const R=()=>((q=(Math.imul(q,1664525)+1013904223)>>>0)/4294967296),near=[...trees];
    for(let i=0,k=0;i<9000&&k<(touch?120:250);i++){
@@ -787,66 +852,3 @@ function bakeTreeLight(anchors,foliage,terrain) {
 
 // Dormant rose and willow stems protrude from the wind-packed lip. A fork shares its
 // parent radius and direction, so the clumps keep their silhouettes in close parallax.
-function snowWillow(){
- let p=[],c=[],idx=[],g=new T.BufferGeometry(),seed=728062;
- const rng=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
- const range=(lo,hi)=>lo+(hi-lo)*rng(),up=new V(0,1,0),east=new V(1,0,0);
- function stem(a,b,ra,rb,tint,top=false){
-  const ax=b.clone().sub(a).normalize(),U=ax.clone().cross(abs(ax.y)>.96?east:up).normalize(),W=ax.clone().cross(U);
-  let at=p.length/3;
-  for(let i=0;i<2;i++)for(let j=0;j<5;j++){
-    const x=j*2*PI/5,d=U.clone().multiplyScalar(cos(x)).addScaledVector(W,sin(x)),v=(i?b:a).clone().addScaledVector(d,i?rb:ra);
-    p.push(v.x,v.y,v.z);
-    const k=(top&&d.y>.02?.94:.62+.43*rng());c.push(tint.r*k,tint.g*k,tint.b*k)
-  }
-  for(let j=0;j<5;j++){let k=at+j,l=at+(j+1)%5;idx.push(k,l,k+5,l,l+5,k+5)}
- }
- const snow=new C(0xe7eded),rose=new C(0x804428);
- const bark=[0x674c40,0x533227,0x51352e,0x836350,0x82705f,0x956445].map(c=>new C(c));
- function reach(o,az,len,rad,slope,depth,tint){
-    let a=o.clone();
-    for(let i=0;i<4;i++){
-      let z=az+range(-.32,.32),r=range(.185,.36)*len,t=slope+range(-.14,.09);
-      const ds=new V(cos(z)*sin(t),cos(t),sin(z)*sin(t)).multiplyScalar(r);
-      const b=a.clone().add(ds),v=rad*(1-i*.216);
-      stem(a,b,v,v*.73,tint);
-      if(i===3&&depth===0&&rng()<.56){
-         const end=b.clone().addScaledVector(ds,.18);
-         stem(b,end,.0023,.0008,rng()>.46?rose:tint)
-      }
-      if((depth===0&&rng()<.152)||(rad>.004&&rng()<.42)){
-        const off=new V(.0009,v*.85,0);
-        stem(a.clone().add(off).lerp(b,.12),b.clone().add(off),.00065+v*range(.64,1.32),.0004+v*range(.48,1.23),snow,true);
-      }
-      if(depth>0&&i<3&&rng()>.136){
-        const side=(i%2?-1:1)*range(.58,1.47);
-        reach(b,z+side,len*range(.18,.49),rad*.48,range(.27,1.16),depth-1,tint);
-      }
-      slope*=.86;
-      a=b
-    }
- }
- function patch(x,z,h,n){if(abs(x-roadX(z))<roadWidth(z)+.38)return;
-   for(let j=0;j<n;j++){
-    const a=range(0,2*PI),d=h*range(.09,.46),X=x+cos(a)*d,Z=z+sin(a)*d;
-    const pen=new V(X,heightAt(X,Z)-.055,Z);
-    reach(pen,a,h*range(.51,1.12),range(.0039,.0085)*pow(h,.7),range(.13,1.32),h>.38?2:1,bark[floor(6*rng())]);
-   }
- }
- for(const [x,z,h,n] of [[-.83,-1.62,.54,11],[-1.29,-1.86,.71,13],[-1.5,-1.34,.38,9],[-.53,-2.39,.23,7],[2.22,-1.22,.48,12],[2.51,-1.53,.73,10],[2.76,-1.82,.38,14],[1.55,-2.18,.31,6],[-3.36,-1.12,.52,12],[-3.9,-.44,.62,8],[-3.01,-2.23,.2,5],[-4.78,3.74,.76,7],[4.9,2.73,.66,8],[3.9,6.4,.41,9]])patch(x,z,h,n);
- for(let i=0;i<66;i++){
-   const x=range(-6,6);
-   if(x>-.32&&x<1.34||abs(x+2.24)<.33)continue;
-   patch(x,range(-2.72,-1.67),range(.14,.34),floor(range(2,6)))
- }
- for(let i=0;i<94;i++){
-   const z=range(-73,-5),side=i%2?1:-1;
-   const x=roadX(z)+side*(roadWidth(z)+range(.94,4.05));
-   patch(x,z,range(.17,.65),floor(range(4,10)))
- }
- g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('color',new T.Float32BufferAttribute(c,3));
- g.setIndex(idx);g.computeVertexNormals();
- const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.91,side:T.DoubleSide});
- const mesh=new T.Mesh(g,mat);mesh.name='Snow willow';mesh.castShadow=mesh.receiveShadow=true;scene.add(mesh)
-}
-

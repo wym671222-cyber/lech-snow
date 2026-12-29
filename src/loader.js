@@ -6,11 +6,15 @@ const inlineResource = (() => {
   // Never keep a resolved promise here after its only consumer takes it.
   const assets = new Map(), pending = new Map(), urls = new Set();
   const transfers = new Set();
+  // Only the published site may retry its own bytes on GitHub's raw host.
+  // No third-party scripts, personal URLs, local paths or referrers are sent.
+  let entrance=[];
+  const resume = new WeakMap();
   const root = document.getElementById('wait');
   const manifest = JSON.parse(document.getElementById('files').textContent);
   const profile = touch ? 'touch' : 'desktop';
-  const selected = manifest.assets.filter(item => !item.profile || item.profile === profile);
-  const total = selected.reduce((n, item) => n + item.size, 0);
+  let selected = manifest.assets.filter(item => !item.profile || item.profile === profile);
+  let total = selected.reduce((n, item) => n + item.size, 0);
   for (const file of selected) {
     const ready = new Promise((resolve,reject)=>pending.set(file.id,{resolve,reject}));
     // A fatal transfer can happen before the corresponding script has loaded.
@@ -41,26 +45,32 @@ const inlineResource = (() => {
     releaseURLs();
     window.albumError = String(error.message || error);
     console.error(error);
-    arrival.stop();
-    const info = root.querySelector('.stage');
-    info.textContent = location.protocol === 'file:'
+    arrival.offerRetry(location.protocol==='file:'
       ? '请通过网页链接或本地 HTTP 服务打开'
       : unsupported ? '需要 WebGL 2，请开启硬件加速或换用系统浏览器'
-      : '雪谷未能完整载入，请重试或检查浏览器设置';
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = location.protocol === 'file:' ? '打开在线版' : '重新载入';
-    button.onclick = () => location.protocol === 'file:'
-      ? location.assign(document.querySelector('link[rel="canonical"]').href) : location.reload();
-    root.querySelector('button').replaceWith(button);
-    window.snowWalk?.failure();
+      : '雪谷未能完整载入，请重试或检查浏览器设置');
+    if(window.snowWalk?.canWalk){
+      window.snowWalk.failure();
+    }else{
+      // The optical layer has no walkable ground. Retire its listeners and
+      // expose a working retry instead of leaving actions queued indefinitely.
+      window.snowWalk?.reveal(true);
+      window.snowWalk=null;
+      root.hidden=false;
+    }
   }
 
   // Count each byte at most once, even if a partial file has to be retried.
   let lastDraw = 0;
   const retrying = new Set();
   function progress(asset, size, force = false) {
-    if (failed || asset === manifest.walk) return;
+    if (failed) return;
+    if(entrance.includes(asset)){
+      asset.received=Math.max(asset.received||0,size);
+      const fraction=entrance.reduce((n,f)=>n+(f.received||0),0)/entrance.reduce((n,f)=>n+f.size,0);
+      if(!window.walkReady)window.snowWalk?.status(fraction*.94,'雪路');
+      return;
+    }
     const prior = asset.received || 0;
     if (size > prior) {
       complete += size - prior;
@@ -79,24 +89,37 @@ const inlineResource = (() => {
     if (hex !== asset.sha256) throw Error(asset.path + ' 校验失败');
   }
 
-  async function download(asset, attempt) {
+  async function download(asset, attempt, onStall) {
+    if(failed)throw Error('下载已停止');
     const controller = new AbortController();
     transfers.add(controller);
     // Time out stalled transfers. Do not penalize slow connections still making progress.
-    let timer;
-    const reset = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => controller.abort(), [25000, 45000, 90000][attempt]);
+    let timer,watch;
+    const reset=()=>{
+      clearTimeout(timer);clearTimeout(watch);
+      // Give the rest of the world a chance when one optional scene file
+      // hangs. Only abort a stalled entry if the transfer stays idle.
+      if(onStall)watch=setTimeout(onStall,2900);
+      const limit=onStall?[5400,6300,5400]:[7900,15000,40000];
+      timer=setTimeout(()=>controller.abort(),limit[attempt]);
     };
     reset();
     try {
-      const response = await fetch(asset.path, {signal: controller.signal, cache: attempt ? 'reload' : 'default'});
+      const alternate = attempt===1 && lechMirror && /^assets\/[a-z0-9_.-]+(\?|$)/i.test(asset.path);
+      const url = alternate ? lechMirror + asset.path : asset.path;
+      const part = alternate ? resume.get(asset) : null;
+      resume.delete(asset);
+      const headers = part ? {Range:'bytes='+part.count+'-'} : {};
+      const response = await fetch(url, {headers,signal:controller.signal,referrerPolicy:'no-referrer',
+        credentials:'same-origin',cache:attempt ? 'reload':'force-cache'});
       if (!response.ok) throw Error(asset.path + ' HTTP ' + response.status);
       let bytes;
+      const offset=response.status===206 ? part?.count : 0;
+      if(offset==null)throw Error(asset.path+' 分段传输异常');
       if (response.body?.getReader) {
         const reader = response.body.getReader();
-        bytes = new Uint8Array(asset.size);
-        let received = 0;
+        bytes = offset ? part.bytes : new Uint8Array(asset.size);
+        let received = offset;
         for (;;) {
           const {done, value} = await reader.read();
           if (done) break;
@@ -107,18 +130,24 @@ const inlineResource = (() => {
           }
           bytes.set(value, received);
           received += value.length;
+          if(lechMirror && !attempt && received>0 && received<bytes.length)
+            resume.set(asset,{bytes,count:received});
           progress(asset, received);
         }
         if (received !== asset.size) throw Error(asset.path + ' 数据不完整');
       } else {
-        bytes = new Uint8Array(await response.arrayBuffer());
+        const chunk = new Uint8Array(await response.arrayBuffer());
+        if(chunk.length+offset!==asset.size)throw Error(asset.path+' 数据不完整');
+        bytes=offset?part.bytes:chunk;
+        if(offset)bytes.set(chunk,offset);
       }
+      resume.delete(asset);
       if (bytes.length !== asset.size) throw Error(asset.path + ' 数据不完整');
       await verify(asset, bytes);
       return bytes;
     } finally {
       transfers.delete(controller);
-      clearTimeout(timer);
+      clearTimeout(timer);clearTimeout(watch);
     }
   }
 
@@ -154,8 +183,8 @@ const inlineResource = (() => {
           progress(asset,asset.size);
           break;
         } catch (err) {
-          if (attempt >= 2 || failed) throw err;
-          if (asset.files) {
+          if (attempt >= 2 || failed){resume.delete(asset);throw err}
+          if (asset.files && !(attempt===0 && lechMirror && resume.has(asset))) {
             // A stale CDN pack must never prevent an individual asset retry.
             let counted = asset.received || 0;
             for (const file of asset.files) {
@@ -168,7 +197,7 @@ const inlineResource = (() => {
           }
           retrying.add(asset.id);
           progress(asset, 0, true);
-          await new Promise(resolve=>setTimeout(resolve,600*(attempt+1)));
+          await new Promise(resolve=>setTimeout(resolve,attempt===0&&lechMirror?80:500*(attempt+1)));
         }
       }
       retrying.delete(asset.id);
@@ -206,20 +235,54 @@ const inlineResource = (() => {
     });
   }
 
-  async function startWalk() {
+  async function packet(asset,type,onStall){
+    let bytes;
+    for(let attempt=0;!bytes;attempt++){
+      try{bytes=await download(asset,attempt,onStall)}
+      catch(error){
+        if(failed||attempt===2||attempt&&error.name==='AbortError')throw error;
+      }
+    }
+    const size=new DataView(bytes.buffer).getUint32(0,true);
+    const stream=new Blob([bytes.subarray(4,4+size)]).stream().pipeThrough(new DecompressionStream('gzip'));
+    const data=decodeTrailHeader(new Uint8Array(await new Response(stream).arrayBuffer()));
+    let at=4+size;
+    data.images=Object.fromEntries(data.images.map(([name,n])=>{
+      const start=at;at+=n;
+      return [name,new Blob([bytes.subarray(start,at)],{type})];
+    }));
+    if(at!==bytes.length)throw Error('雪路数据不完整');
+    return data;
+  }
+
+  async function startWalk(beginTransfer) {
     const core = manifest.scripts.find(file => file.path.startsWith('src/three.min.js?'));
     const library = loadScript(core);
-    const params = new URLSearchParams(location.search);
-    if (!params.has('render') && !params.has('full') && typeof DecompressionStream==='function'
-        && window.walkGround && window.mountSnowWalk) {
+    if (firstLight && window.walkGround && window.mountSnowWalk) {
       try {
-        const terrain = download(manifest.walk,0)
-          .catch(()=>download(manifest.walk,1)).then(packet=>{
-          const stream = new Blob([packet]).stream().pipeThrough(new DecompressionStream('gzip'));
-          return new Response(stream).json();
-        });
-        const [data] = await Promise.all([terrain,library]);
-        window.snowWalk = await window.mountSnowWalk(data);
+        const {format}=await firstLight.selected;
+        entrance=[manifest.walk,manifest.grove,manifest.pines,...manifest.horizon[format]];
+        const layers=entrance.map((file,i)=>firstLight.queued.then(()=>packet(file,i<3?'image/webp':'image/'+format,beginTransfer)));
+        const packets=Promise.all(layers);
+        packets.catch(()=>{});
+        await library;
+        // A stalled exposure must never hold a complete 3D scene hostage.
+        await Promise.race([firstLight.ready,packets.then(()=>new Promise(ok=>setTimeout(ok,200)))]);
+        if(failed)return;
+        if(firstLight.image)window.snowWalk=window.mountSnowWalk(manifest.trail);
+        else firstLight.release();
+        const data=await layers[0];
+        packets.then(([,,pines])=>{if(!failed)beginTransfer(pines.models['pine-ice'])},()=>{});
+        const scene=window.snowWalk||window.mountSnowWalk(manifest.trail);
+        try{await scene.enter(data,layers)}
+        catch(error){
+          // A hidden fallback may already own keyboard and pointer handlers.
+          // A visible lookout can still accept input until the final handoff.
+          if(!window.snowWalk)scene.reveal(true);
+          throw error;
+        }
+        if(failed){scene.reveal(true);root.hidden=false;return}
+        window.snowWalk=scene;
         requestAnimationFrame(() => requestAnimationFrame(() => {
           if (!window.snowWalk) return;
           performance.mark('lech-walk');
@@ -230,7 +293,7 @@ const inlineResource = (() => {
       }
     }
     await library;
-    return manifest.scripts.filter(file => file !== core);
+    if(failed)throw Error('下载已停止');
   }
 
   async function start() {
@@ -242,8 +305,43 @@ const inlineResource = (() => {
       throw Error('WebGL 2 不可用');
     }
     probe.getExtension('WEBGL_lose_context')?.loseContext();
-    const scripts = await startWalk();
-    // Fetch the full game only after movement and collision are available.
+    const scripts = manifest.scripts.filter(file => !file.path.startsWith('src/three.min.js?'));
+    let streaming;
+    const begin=ice=>{if(!failed)streaming??=stream(scripts,ice).catch(failure)};
+    await startWalk(begin);
+    begin();
+    await Promise.all([loadSceneScripts(scripts),streaming]);
+  }
+
+  async function stream(scripts,ice) {
+    // When the entrance didn't stall, it already supplied every byte of the
+    // original snow mesh. Skip a second request only on an exact digest match.
+    if(ice&&globalThis.crypto?.subtle){
+      const file=selected.find(item=>item.id===80);
+      try{
+        const bytes=restorePineSnow(ice);
+        if(bytes.length!==file.size)throw Error('Pine snow size');
+        await verify(file,bytes);
+        if(failed)return;
+        deliver(file,bytes);
+        selected=selected.filter(item=>item!==file);total-=file.size;
+      }catch{ /* Keep the standalone resource in the queue. */ }
+    }
+    // Derived snow tables are an accelerator on a fast link or a cache hit.
+    // On a slower link compute identical heights and normals while fetching
+    // the village. Reserve transfer slots for irreplaceable source data.
+    const transfer = performance.getEntriesByName(new URL(manifest.walk.path,location.href).href).at(-1);
+    const derive = firstLight && (!transfer||transfer.transferSize>0&&transfer.duration>165)
+      && !new URLSearchParams(location.search).has('tables');
+    if(derive){
+      selected=selected.filter(item=>{
+        if(item.id<84||item.id>91)return true;
+        pending.get(item.id).resolve(null);pending.delete(item.id);
+        total-=item.size;
+        return false;
+      });
+    }
+    // Preload requests do not execute the application until the walk is mounted.
     for (const file of scripts) {
       const hint = document.createElement('link');
       hint.rel = 'preload';
@@ -252,13 +350,13 @@ const inlineResource = (() => {
       hint.integrity = file.integrity;
       document.head.append(hint);
     }
-    // The valley and local models gate terrain creation. Props and Rapier
-    // aren't used until the terrain is built. Keep a few transfers in flight
-    // during parsing, decompression, shader compilation and texture upload.
+    // Only two grids gate terrain construction. Surface imagery and models
+    // stream independently while the terrain, paths and forest are built.
     const stageOf = id => {
-      if ((id>=2&&id<=5)||id===52||id===53||id>=79) return 0;
-      if (id===1||(id>=49&&id<=51)) return 2;
-      return 1;
+      if (id===47||id===52||id>=84) return 0;
+      if (id>=79&&id<=83) return 1;
+      if (id===1||id===48) return 3;
+      return 2;
     };
     const singles = new Map(selected.map(f=>[f.id,f]));
     const queue = [];
@@ -271,8 +369,7 @@ const inlineResource = (() => {
     queue.push(...singles.values());
     queue.sort((a,b)=>stageOf(a.id)-stageOf(b.id)||b.size-a.size);
     update();
-    await Promise.all([loadSceneScripts(scripts),
-      ...Array.from({length: touch ? 3 : 4}, () => worker(queue))]);
+    await Promise.all(Array.from({length: touch ? 3 : 4}, () => worker(queue)));
   }
 
   async function loadSceneScripts(scripts) {

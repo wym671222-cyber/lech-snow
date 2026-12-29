@@ -1,0 +1,58 @@
+[
+  {
+    "name": "trail",
+    "width": 1800,
+    "height": 854,
+    "reference": 810,
+    "format": "avif"
+  },
+  {
+    "name": "ridge",
+    "width": 2400,
+    "height": 1136,
+    "reference": 1080,
+    "format": "avif"
+  },
+  {
+    "name": "peak",
+    "width": 3200,
+    "height": 1512,
+    "reference": 1440,
+    "format": "avif"
+  },
+  {
+    "name": "summit",
+    "width": 4800,
+    "height": 2268,
+    "reference": 2160,
+    "format": "avif"
+  },
+  {
+    "name": "classic",
+    "width": 3200,
+    "height": 1512,
+    "reference": 1440,
+    "format": "webp"
+  },
+  {
+    "name": "mobile",
+    "width": 1944,
+    "height": 904,
+    "reference": 857.7432259752733,
+    "format": "avif"
+  },
+  {
+    "name": "tablet",
+    "width": 3200,
+    "height": 1520,
+    "reference": 1440,
+    "format": "avif"
+  },
+  {
+    "name": "tall",
+    "width": 1680,
+    "height": 2268,
+    "reference": 2160,
+    "format": "avif"
+  }
+]

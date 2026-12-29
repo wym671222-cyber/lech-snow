@@ -19,17 +19,11 @@ sunLight.shadow.camera.updateProjectionMatrix();
 sunLight.shadow.bias=-.000056;sunLight.shadow.normalBias=.014;
 sunLight.target.position.set(0,0,3);scene.add(sunLight.target);
 bounce.position.set(0,2,5);scene.add(hemisphere,sunLight,bounce);
-const albumImages=new Map();
-function loadPic(name){
- const key=WINTER.key[name];
- if(!albumImages.has(key))albumImages.set(key,assets[key].then(src=>new Promise((ok,fail)=>{let img=new Image();img.onload=()=>ok(img);img.onerror=fail;img.src=src})));
- return albumImages.get(key)
-}
 function texture(img){let tx=new T.Texture(img);tx.flipY=false;tx.anisotropy=4;tx.needsUpdate=true;return tx}
 let u={};function param(k,v){return u[k]={value:v}}
 param('tm',0);param('night',0);param('haze',0);param('sunny',0);param('northern',0);param('rose',0);param('warm',0);
 for(let k of ['lower','upper','snowTint','groundShade','slopeTint','mistColor'])param(k,new V());
-let now=0,mode=0, lighting=[1,0,0,0,0,0], terrain,wood,poster,film=false;
+let now=0,mode=0, lighting=[1,0,0,0,0,0], terrain,wood,film=false;
 // One exposure model per sky. Colours at columns 2 and 3 are sampled
 // from lit and shadowed snow. Sky and reflected snow are the only fills.
 const lights=[
@@ -57,14 +51,6 @@ function weather(dt,instant=false){
  scene.fog.color.fromArray(u.mistColor.value.toArray()).convertSRGBToLinear();scene.fog.density=.00006+.0160*m;
  if(u.lightWeights){u.lightWeights.value.set(lighting[0],lighting[1],lighting[2],lighting[3]);}
 }
-const noiseGL=`
-float hash21(vec2 p){
- vec3 v=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));v+=dot(v,v.yzx+33.33);return fract((v.x+v.y)*v.z);
-}
-float gn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hash21(i),hash21(i+vec2(1,0)),f.x),mix(hash21(i+vec2(0,1)),hash21(i+1.),f.x),f.y);}
-float fb(vec2 p){return .54*gn(p)+.26*gn(p*2.09+13.)+.13*gn(p*4.21+61.)+.07*gn(p*9.2);}
-float sq(float x){return x*x;}
-float g(float x,float r){return exp(-sq(x/r));}`;
 // Distant ridge, treeline, clearing, two ranks of houses and nearer crowns.
 // A single uninterrupted mesh keeps the thin twigs on the skyline intact.
 // ===== 真实山谷：激光地形 + 冬季航拍 + 真实树位 + 镇上房屋，取代照片碗幕与人造假山 =====
@@ -138,15 +124,24 @@ const unpack=(()=>{
  // 按分量、字节平面解开量化坐标及索引。网格的原始偏移与对齐保持不变。
  async function district(d){
   const a=bytes(await d.bin);d.bin=null;
-  if(check(a)!==d.pack.check)throw Error('街区数据不完整');
   const src=await inflate(a,d.pack.length,'deflate'),dest=src.slice();
-  for(const p of d.meta.parts){
-   for(const [at,n,step] of [[p.o,p.n,6],[p.ou,p.n,4],[p.oc,p.n,4],[p.oi,p.m,4]]){
-    for(let j=0;j<step;j++){
-     let i=at+j*n;
-     for(let k=at+j,end=at+n*step;k<end;k+=step)dest[k]=src[i++];
+  function restore(at,n,ArrayType,channels,step){
+    const size=ArrayType.BYTES_PER_ELEMENT,words=new ArrayType(dest.buffer,at,n*channels);
+    for(let ch=0;ch<channels;ch++){
+      const plane=at+ch*size*n;
+      for(let i=0;i<n;i++){
+        let v=src[plane+i];
+        for(let j=1;j<size;j++)v|=src[plane+j*n+i]<<(8*j);
+        const pos=i*channels+ch;
+        words[pos]=(i<step?0:words[pos-step*channels])+((v>>>1)^-(v&1));
+      }
     }
-   }
+  }
+  for(const p of d.meta.parts){
+    restore(p.o,p.n,Uint16Array,3,1);
+    restore(p.ou,p.n,Uint16Array,2,1);
+    restore(p.oc,p.n,Uint8Array,4,1);
+    restore(p.oi,p.m,Uint32Array,1,3);
   }
   if(check(dest)!==d.pack.original)throw Error('街区网格校验失败');
   return dest.buffer;
@@ -158,12 +153,22 @@ const unpack=(()=>{
   if(check(b)!==record.original)throw Error('二进制数据校验失败');
   return b;
  }
+ async function mesh(source){
+  const a=bytes(await source),header=new DataView(a.buffer,a.byteOffset,a.byteLength);
+  const n=header.getUint32(0,true);
+  if(n<=4||n>16*1024*1024)throw Error('模型数据长度异常');
+  const b=await inflate(a.subarray(4),n,'deflate');
+  if(check(b)!==header.getUint32(a.byteLength-4,false))throw Error('二进制数据校验失败');
+  return b;
+ }
  const decoded=new Map();
  async function snow(tables,coarse){
   for(const [name,o] of Object.entries(tables)){
    if(name===(coarse?'desktop':'touch'))continue;
    try{
-    const a=bytes(await o.data);o.data=null;
+    const value=await o.data;o.data=null;
+    if(!value)continue;
+    const a=bytes(value);
     if(check(a)!==o.check)throw Error('压缩包损坏');
     const {size,n,width,stride}=o,planes=await inflate(a,n*size,'deflate');
     const data=size===2?new Uint16Array(n):new Uint32Array(n);
@@ -186,7 +191,7 @@ const unpack=(()=>{
   const entry=decoded.get(name);decoded.delete(name);
   return entry?.width===w&&entry.data.length===w*h?entry.data:null;
  }
- return {bytes,block,inflate,district,snow,take}
+ return {bytes,block,mesh,inflate,district,snow,take}
 })();
 
 // 只在装配过程中让出事件循环。旧浏览器使用一次性的消息队列，隐藏页面也能继续。
@@ -253,7 +258,11 @@ async function loadValley(){
  }
  Object.assign(valley,S,{sk:D.skirt,NS:D.NS,NR:D.NR,RI:D.RI,R0:D.R0,R1:D.R1,cx:D.cx,cz:D.cz,g:{x:D.near[0],z:D.near[1],s:D.near[2],w:D.head[0][2][1],h:D.head[0][2][0]}});
  const H=valley.house,m=H.length/14;valley.lots=[];for(let i=0;i<m;i++){const x=H[i]*.06,z=H[m+i]*.06;if(hypot(x-valley.cx,z-valley.cz)<420)valley.lots.push([x,z,H[2*m+i],H[3*m+i],H[4*m+i]*.01+1.2,H[5*m+i]*.01+1.2])}
- const source=await D.tex,im=new Image();await new Promise((ok,bad)=>{im.onload=ok;im.onerror=bad;im.src=source});D.bin=D.tex=null;
+ D.bin=null;
+}
+async function loadValleyPhoto(){
+ const D=window.VALLEY;
+ const source=await D.tex,im=new Image();await new Promise((ok,bad)=>{im.onload=ok;im.onerror=bad;im.src=source});D.tex=null;
  const cap=touch?4096:renderer.capabilities.maxTextureSize;let pic=im;
  if(im.width>cap){const c=document.createElement('canvas');c.width=cap;c.height=im.height*cap/im.width;const k=c.getContext('2d');k.imageSmoothingQuality='high';k.drawImage(im,0,0,c.width,c.height);pic=c}
  const t=new T.Texture(pic);t.flipY=false;t.colorSpace=T.SRGBColorSpace;t.wrapS=T.RepeatWrapping;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=touch?4:min(12,renderer.capabilities.getMaxAnisotropy());t.needsUpdate=true;u.valleyTex.value=t;t.userData.lechFullUpload=true;await uploadValley(t,source);await yieldScene();
@@ -532,13 +541,6 @@ function buildTown(){
   }`});
  const mesh=new T.Mesh(g,mat);mesh.frustumCulled=false;mesh.name='莱希镇房屋';scene.add(mesh);valley.town=mesh;townJoinery(A,m)
 }
-// 观景台后方原有密林是 57×60 m 的硬边方块：按噪声收出不规则林缘、林窗。建林时逐棵判断，
-// 未通过的树不生成树冠、树干、树影与碰撞体（四者同一判据）；随机序列照常消耗，其余树位不变。
-function standEdge(x,z){
- const n=snowTemp(x*.045+3,z*.045-7)+.5*snowTemp(x*.11,z*.11+5);
- return 1.02-hypot(x/31,(z-40)/37)-.55*n                                                     // >0 在林内，数值越大越靠里
-}
-function standKeep(x,z){return standEdge(x,z)>.10*(1+snowTemp(x*1.9+11,z*1.9-4)*2.6)}
 // ---- 真实树位（激光 DSM−DTM 局部最高点）→ 云杉图集 ----
 function valleyForest(){
  const rows=[],hillRows=lechTrees.hillRows=[],n=valley.tx.length;

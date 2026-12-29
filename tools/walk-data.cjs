@@ -2,7 +2,7 @@
 // All scene globals below are from the full build, including off-camera colliders.
 module.exports = function exportWalkData() {
   if (!window.albumReady || !snowBody.still) throw Error('请先载入完整雪谷');
-  const bounds = {left: -56, right: 56, front: -86, back: 56};
+  const bounds = {left: -56, right: 56, front: -124, back: 56};
   const density = 3;
   const {left, right, front, back} = bounds;
   const width = (right - left) * density + 1;
@@ -33,8 +33,11 @@ module.exports = function exportWalkData() {
   const mm = n => Math.round(1000 * n);
   // Sample the exact road centre at each terrain row, including the start plateau.
   const trail = Array.from({length: rows}, (_, j) => mm(roadX(front + j / density)));
+  // Continue the visual surface through the first houses. Retain the
+  // existing walking boundary until the district's full physics is ready.
+  const walkLimit=-86;
   for (const {c, x, z, r} of snowBody.still) {
-    if (x + r < left || x - r > right || z + r < front || z - r > back) continue;
+    if (x + r < left || x - r > right || z + r < walkLimit || z - r > back) continue;
     const p = c.translation(), rot = c.rotation(), shape = c.shape;
     // Convex hulls in this patch are the gables above the solid chalet walls.
     if (shape.type === RAPIER.ShapeType.ConvexPolyhedron) continue;
@@ -50,5 +53,5 @@ module.exports = function exportWalkData() {
       throw Error('未知出生区障碍物 ' + shape.type);
     }
   }
-  return {version: 1, bounds, density, heights, cylinders, boxes, trail};
+  return {version: 1, bounds, walkLimit, density, heights, cylinders, boxes, trail};
 };
