@@ -82,7 +82,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 **工程与资源**
 
-- `index.html` 保存入口和资源校验值。`src/dawn.js` 按屏幕选择镜头，`src/loader.js` 负责按需并行下载、校验和重试。正式站点在资源中断时可从同一 GitHub 仓库的原始文件续传，校验通过后才使用。
+- `index.html` 保存入口和资源校验值。`src/dawn.js` 按屏幕选择镜头，`src/loader.js` 负责按需并行下载、校验和重试。正式站点遇到慢连接时，会从 GitHub Pages 和同一仓库的原始文件分路读取素材。中途卡住可换路续传，校验通过后才使用。脚本只从本站加载。
 - `src/hud.js`、`src/forms.js`、`src/rime.js`、`src/forest.js` 和 `src/chalets.js` 提供两阶段共用的界面、积雪材质和模型。`src/walk.js`、`src/approach.js` 和 `src/walk-ground.js` 处理开场步行、光影和碰撞。
 - `src/engine.js`、`src/landscape.js` 和 `src/village.js` 绘制完整场景。`src/ski.js`、`src/controls.js`、`src/audio.js` 和 `src/film.js` 处理运动、操作、声音和放映。
 - `assets/` 保留原始素材和生成的发布文件。`docs/` 只放展示截图。请修改 `src/` 下的源文件，重新生成 `entry.js`、`kit.js`、`world.js`、模型包和资源清单。
@@ -105,13 +105,15 @@ python3 -B tools/manifest.py --check
 ```sh
 node tools/check-walk.cjs
 node tools/check-walk.cjs --touch --limited --memory
+node tools/check-delivery.cjs
 node tools/check-visuals.cjs
 node tools/check-visuals.cjs --touch --derive
 node tools/check-visuals.cjs --4k
 ```
 
 - 可以用 `LECH_CHROMIUM` 指定独立测试浏览器，`LECH_PLAYWRIGHT` 指定 Playwright 模块。默认测试地址是 `http://127.0.0.1:8000/`，也可以追加待测网址。
-- `check-walk.cjs` 记录首张清晰画面、控制栏、三维雪路、真实按键或摇杆位移、完整场景五个时间，检查位置交接和选道。首次位移达到 10 秒时报错。`--quick` 只测到位移，`--limited` 模拟 18 Mbps 下行和 160 ms 延迟。`--memory` 报告回收后的 JS 堆和外部缓冲区，不含整个浏览器和显存。
+- `check-walk.cjs` 记录首张清晰画面、控制栏、三维雪路、真实按键或摇杆位移、完整场景五个时间，检查位置交接和选道。首次位移达到 10 秒时报错。传输量由浏览器按来源统计，包含跨域请求，区分主动取消和失败。`--quick` 只测到位移，`--limited` 模拟 18 Mbps 下行和 160 ms 延迟。`--memory` 报告回收后的 JS 堆和外部缓冲区，不含整个浏览器和显存。
+- `check-delivery.cjs` 用本地文件模拟两条下载路径，检查分段损坏、慢连接、服务限流和单个文件卡住时的恢复。模拟时间仅用于排查回归。
 - `check-visuals.cjs` 比较开场和完整场景的颜色误差与边缘细节。`--derive` 验证现场计算雪面的路径。要做新旧回归，把两版分别启动在两个本地端口，依次传入新版和旧版地址。脚本在同一浏览器中固定时间步，核对 8 个画面、角色状态、位置和碰撞体数量。通过 `?full=1` 也可直接看完整场景。
 
 [GitHub Pages 在线版](https://wym671222-cyber.github.io/lech-snow/)供试玩，[Ross 的个人主页](https://aiross.wang/#explore)保留项目介绍。

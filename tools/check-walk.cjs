@@ -18,8 +18,9 @@ const touch = args.includes('--touch');
     const errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     const cdp=await page.context().newCDPSession(page);
+    const network=require('./network-metrics.cjs')(cdp);
+    await cdp.send('Network.enable');
     if(args.includes('--limited')){
-      await cdp.send('Network.enable');
       await cdp.send('Network.emulateNetworkConditions',{
         offline:false,latency:160,downloadThroughput:2250000,uploadThroughput:500000
       });
@@ -30,11 +31,7 @@ const touch = args.includes('--touch');
     assert(start,'Walking stage unavailable');
     const metrics=await page.evaluate(()=>{
       const mark=name=>Math.round(performance.getEntriesByName('lech-'+name)[0]?.startTime)||null;
-      const terrain=performance.getEntriesByType('resource').filter(e=>
-        /\/(light-[^/]+|walk\.bin|(?:grove|pines|(?:sky|slope)-[a-z]+)\.pack|entry\.js|three\.min\.js)\?/.test(e.name));
-      const bytes=performance.getEntriesByType('navigation')[0].transferSize+
-        terrain.reduce((n,file)=>n+file.transferSize,0);
-      return {firstViewMs:mark('light'),controlsMs:mark('controls'),walkMs:mark('walk'),bytes};
+      return {firstViewMs:mark('light'),controlsMs:mark('controls'),walkMs:mark('walk')};
     });
     assert(metrics.walkMs!==null,'3D walking marker missing');
     if(touch){
@@ -46,14 +43,14 @@ const touch = args.includes('--touch');
     if(touch)await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
     else await page.keyboard.up('w');
     const before = await page.evaluate(()=>window.snowWalk.state());
-    console.log({touch,...metrics,firstMoveMs});
+    console.log({touch,...metrics,firstMoveMs,...network(true)});
     if(!args.includes('--quick')){
       await page.waitForFunction(()=>window.albumReady||window.albumError,null,{timeout:240000});
       const result = await page.evaluate(()=>window.albumError ? {error:window.albumError} : {
         fullMs: Math.round(performance.getEntriesByName('lech-complete')[0].startTime),
         x:player.x, z:player.z, mode:window.exploreState().mode
       });
-      console.log(result);
+      console.log({...result,...network()});
       assert(!result.error,result.error);
       assert(Math.hypot(before.x-result.x,before.z-result.z)<.18,'Position changed during handoff');
       if(args.includes('--memory')){
@@ -62,9 +59,7 @@ const touch = args.includes('--touch');
         const session = cdp;
         await session.send('HeapProfiler.collectGarbage');
         const {usedSize,backingStorageSize} = await session.send('Runtime.getHeapUsage');
-        const requests = await page.evaluate(()=>performance.getEntriesByType('resource')
-          .filter(e=>e.name.startsWith(location.origin+'/')).length);
-        console.log({requests, jsHeapMiB: Math.round(usedSize/1048576),
+        console.log({ jsHeapMiB: Math.round(usedSize/1048576),
           backingStoresMiB: Math.round(backingStorageSize/1048576)});
       }
       await page.keyboard.press('k');

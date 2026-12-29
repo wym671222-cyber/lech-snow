@@ -80,10 +80,6 @@ def refresh(html, check=False):
         obj['size'] = (ROOT / path).stat().st_size
     dawn = (ROOT / 'src/dawn.js').read_text(encoding='utf-8')
     dawn = dawn.replace('LIGHT_PRESETS', json.dumps(profiles, separators=(',', ':')))
-    dawn = dawn.replace('WALK_URLS', json.dumps([manifest[k]['path'] for k in ('walk', 'grove', 'pines')]))
-    dawn = dawn.replace('SKY_URLS', json.dumps({
-        k: [item['path'] for item in v] for k, v in manifest['horizon'].items()
-    }))
     # Preserve the engine's own strict-mode boundary. Other modules still
     # execute as classic scripts with a shared global lexical environment.
     scripts = []

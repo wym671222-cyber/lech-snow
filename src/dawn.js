@@ -3,7 +3,10 @@
 const lechMirror=location.origin==='https://wym671222-cyber.github.io'
   && location.pathname.startsWith('/lech-snow/') && !!globalThis.crypto?.subtle
   ? 'https://raw.githubusercontent.com/wym671222-cyber/lech-snow/main/' : null;
-const firstLight=((presets,ground,sky)=>{
+// A cold connection can spend more time opening the page than it takes a
+// healthy one to deliver the whole first view. Only then warm the fallback.
+const lateStart=!!lechMirror&&performance.now()>1600;
+const firstLight=(presets=>{
   const params=new URLSearchParams(location.search);
   if(params.has('full')||params.has('render')||location.protocol==='file:'||typeof DecompressionStream!=='function')return null;
   const zoom=aspect=>Math.min(1,Math.pow(1.9/aspect,.73));
@@ -17,10 +20,11 @@ const firstLight=((presets,ground,sky)=>{
     return w/h<.735&&coarse?pick('tall'):choices.map(pick).find(p=>p.reference+1>=pixels)||pick('summit');
   }
   const fallback=presets.find(p=>p.format==='webp');
-  function preload(url){
+  if(lateStart){
     const hint=document.createElement('link');
-    hint.rel='preload';hint.as='fetch';hint.crossOrigin='anonymous';
-    hint.href=url;hint.fetchPriority='low';document.head.append(hint);
+    hint.rel='preconnect';hint.href=new URL(lechMirror).origin;
+    hint.crossOrigin='anonymous';hint.referrerPolicy='no-referrer';
+    document.head.append(hint);
   }
   // Decode a two-pixel test image instead of inferring support from a UA.
   const probe=new Image();
@@ -29,9 +33,9 @@ const firstLight=((presets,ground,sky)=>{
   // Give the first exposure and the controls priority over background data.
   let releaseTransfer;
   const clearLane=new Promise(ok=>{releaseTransfer=ok});
-  const queued=Promise.all([selected,clearLane]).then(([{format}])=>{
-    for(const url of [...ground,...sky[format]])preload(url);
-  });
+  // Start a single owned fetch per packet. A parallel link preload would
+  // keep draining the same connection after an aborted or resumed fetch.
+  const queued=Promise.all([selected,clearLane]);
   // If a cache or server is slow, never let the exposure block the 3D files.
   // Budget the clear lane for one optical transfer at 5 Mbit/s. The
   // full-resolution image on a high-DPI screen needs longer than a phone.
@@ -114,4 +118,4 @@ const firstLight=((presets,ground,sky)=>{
     image?.node.remove();image=null;
     document.getElementById('wait')?.classList.remove('has-light');
   }};
-})(LIGHT_PRESETS,WALK_URLS,SKY_URLS);
+})(LIGHT_PRESETS);

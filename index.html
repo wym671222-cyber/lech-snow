@@ -18,7 +18,10 @@
 const lechMirror=location.origin==='https://wym671222-cyber.github.io'
   && location.pathname.startsWith('/lech-snow/') && !!globalThis.crypto?.subtle
   ? 'https://raw.githubusercontent.com/wym671222-cyber/lech-snow/main/' : null;
-const firstLight=((presets,ground,sky)=>{
+// A cold connection can spend more time opening the page than it takes a
+// healthy one to deliver the whole first view. Only then warm the fallback.
+const lateStart=!!lechMirror&&performance.now()>1600;
+const firstLight=(presets=>{
   const params=new URLSearchParams(location.search);
   if(params.has('full')||params.has('render')||location.protocol==='file:'||typeof DecompressionStream!=='function')return null;
   const zoom=aspect=>Math.min(1,Math.pow(1.9/aspect,.73));
@@ -32,10 +35,11 @@ const firstLight=((presets,ground,sky)=>{
     return w/h<.735&&coarse?pick('tall'):choices.map(pick).find(p=>p.reference+1>=pixels)||pick('summit');
   }
   const fallback=presets.find(p=>p.format==='webp');
-  function preload(url){
+  if(lateStart){
     const hint=document.createElement('link');
-    hint.rel='preload';hint.as='fetch';hint.crossOrigin='anonymous';
-    hint.href=url;hint.fetchPriority='low';document.head.append(hint);
+    hint.rel='preconnect';hint.href=new URL(lechMirror).origin;
+    hint.crossOrigin='anonymous';hint.referrerPolicy='no-referrer';
+    document.head.append(hint);
   }
   // Decode a two-pixel test image instead of inferring support from a UA.
   const probe=new Image();
@@ -44,9 +48,9 @@ const firstLight=((presets,ground,sky)=>{
   // Give the first exposure and the controls priority over background data.
   let releaseTransfer;
   const clearLane=new Promise(ok=>{releaseTransfer=ok});
-  const queued=Promise.all([selected,clearLane]).then(([{format}])=>{
-    for(const url of [...ground,...sky[format]])preload(url);
-  });
+  // Start a single owned fetch per packet. A parallel link preload would
+  // keep draining the same connection after an aborted or resumed fetch.
+  const queued=Promise.all([selected,clearLane]);
   // If a cache or server is slow, never let the exposure block the 3D files.
   // Budget the clear lane for one optical transfer at 5 Mbit/s. The
   // full-resolution image on a high-DPI screen needs longer than a phone.
@@ -129,7 +133,7 @@ const firstLight=((presets,ground,sky)=>{
     image?.node.remove();image=null;
     document.getElementById('wait')?.classList.remove('has-light');
   }};
-})([{"name":"trail","width":1800,"height":854,"reference":810,"format":"avif","path":"assets/light-trail.avif?v=7a031cf64f7f","integrity":"sha256-egMc9k9/dEkxvw5+svejJTUN3BWRog4mcXxEn92RJgc=","size":312262},{"name":"ridge","width":2400,"height":1136,"reference":1080,"format":"avif","path":"assets/light-ridge.avif?v=660274bf4181","integrity":"sha256-ZgJ0v0GBRAgapWocPlbQ8s2AFITEUHoVRU2mVWO91h0=","size":526482},{"name":"peak","width":3200,"height":1512,"reference":1440,"format":"avif","path":"assets/light-peak.avif?v=b44751dff3a6","integrity":"sha256-tEdR3/OmrPlMYjVXXYP2+KmbLOHeHvjGhUIunpviyJE=","size":888794},{"name":"summit","width":4800,"height":2268,"reference":2160,"format":"avif","path":"assets/light-summit.avif?v=27e4cf124470","integrity":"sha256-J+TPEkRwN+nSLESeq0tiFgvco9f/YXRuwITtMnYzWzE=","size":1835040},{"name":"classic","width":3200,"height":1512,"reference":1440,"format":"webp","path":"assets/light-classic.webp?v=1fae00d3d887","integrity":"sha256-H64A09iHhR+GMM2vfDS0Y+4UmdkPOSr2Rqu7rJY70IU=","size":1182260},{"name":"mobile","width":1944,"height":904,"reference":857.7432259752733,"format":"avif","path":"assets/light-mobile.avif?v=bff3793a6112","integrity":"sha256-v/N5OmESqc0/nDAisouNB8ChZh+C8BdUig6R7JxzsRE=","size":351289},{"name":"tablet","width":3200,"height":1520,"reference":1440,"format":"avif","path":"assets/light-tablet.avif?v=65ba6e0d5b85","integrity":"sha256-ZbpuDVuFxznlpEyu5OExAhdvig8fFn+pKDUwNd2uK2c=","size":861926},{"name":"tall","width":1680,"height":2268,"reference":2160,"format":"avif","path":"assets/light-tall.avif?v=453c6644dc77","integrity":"sha256-RTxmRNx32fjw+a2my0utSg7SLPk21B4QkoBDiLkjgac=","size":395232}],["assets/walk.bin?v=b4ccc5263b06", "assets/grove.pack?v=bb2430c84649", "assets/pines.pack?v=4ba70730f7f8"],{"webp": ["assets/sky-webp.pack?v=440f7cb1dc15", "assets/slope-webp.pack?v=0e813d54f78d"], "avif": ["assets/sky-avif.pack?v=7301e77cb634", "assets/slope-avif.pack?v=5a919ecb1d90"]});
+})([{"name":"trail","width":1800,"height":854,"reference":810,"format":"avif","path":"assets/light-trail.avif?v=7a031cf64f7f","integrity":"sha256-egMc9k9/dEkxvw5+svejJTUN3BWRog4mcXxEn92RJgc=","size":312262},{"name":"ridge","width":2400,"height":1136,"reference":1080,"format":"avif","path":"assets/light-ridge.avif?v=660274bf4181","integrity":"sha256-ZgJ0v0GBRAgapWocPlbQ8s2AFITEUHoVRU2mVWO91h0=","size":526482},{"name":"peak","width":3200,"height":1512,"reference":1440,"format":"avif","path":"assets/light-peak.avif?v=b44751dff3a6","integrity":"sha256-tEdR3/OmrPlMYjVXXYP2+KmbLOHeHvjGhUIunpviyJE=","size":888794},{"name":"summit","width":4800,"height":2268,"reference":2160,"format":"avif","path":"assets/light-summit.avif?v=27e4cf124470","integrity":"sha256-J+TPEkRwN+nSLESeq0tiFgvco9f/YXRuwITtMnYzWzE=","size":1835040},{"name":"classic","width":3200,"height":1512,"reference":1440,"format":"webp","path":"assets/light-classic.webp?v=1fae00d3d887","integrity":"sha256-H64A09iHhR+GMM2vfDS0Y+4UmdkPOSr2Rqu7rJY70IU=","size":1182260},{"name":"mobile","width":1944,"height":904,"reference":857.7432259752733,"format":"avif","path":"assets/light-mobile.avif?v=bff3793a6112","integrity":"sha256-v/N5OmESqc0/nDAisouNB8ChZh+C8BdUig6R7JxzsRE=","size":351289},{"name":"tablet","width":3200,"height":1520,"reference":1440,"format":"avif","path":"assets/light-tablet.avif?v=65ba6e0d5b85","integrity":"sha256-ZbpuDVuFxznlpEyu5OExAhdvig8fFn+pKDUwNd2uK2c=","size":861926},{"name":"tall","width":1680,"height":2268,"reference":2160,"format":"avif","path":"assets/light-tall.avif?v=453c6644dc77","integrity":"sha256-RTxmRNx32fjw+a2my0utSg7SLPk21B4QkoBDiLkjgac=","size":395232}]);
 </script>
 <link rel="preload" as="script" href="src/three.min.js?v=f8bc213e9e9c" integrity="sha256-+LwhPp6cfodXh4ulmJ9IrpkAGV6RP7bMrj91SRIvEUs=">
 <!--
@@ -291,5 +295,5 @@ function retryEntry(script){
   setTimeout(()=>document.head.append(next),attempt*400);
 }
 </script>
-<script defer src="assets/entry.js?v=06640e297b06" integrity="sha256-BmQOKXsGIGt/NfcqzupaG2Xk8+tHgRuiNrnnnc3rbeg=" onerror="retryEntry(this)"></script>
+<script defer src="assets/entry.js?v=c1238e78fd32" integrity="sha256-wSOOeP0yN3BvXrMkbVIrlqt9JQeKqTaG02PhhK0WalM=" onerror="retryEntry(this)"></script>
 </body></html>

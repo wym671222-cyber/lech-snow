@@ -4054,10 +4054,36 @@ const inlineResource = (() => {
   // Never keep a resolved promise here after its only consumer takes it.
   const assets = new Map(), pending = new Map(), urls = new Set();
   const transfers = new Set();
-  // Only the published site may retry its own bytes on GitHub's raw host.
+  // Only the published site can use its own verified data on GitHub's raw host.
   // No third-party scripts, personal URLs, local paths or referrers are sent.
-  let entrance=[];
-  const resume = new WeakMap();
+  let entrance=[],rerouted=false;
+  const resume = new WeakMap(),initialHost=new WeakMap();
+  // Scope connection health to this load. Never save a transient fault as a
+  // user setting. A slow response redirects only future packets, not scripts.
+  const avoidUntil=[0,0],lastProblem=[-Infinity,-Infinity],openingOK=[0,0];
+  function slowOrigin(host){
+    const now=performance.now();
+    // An isolated cache miss is not a connection failure. Two separate
+    // requests stalling close together are enough to switch the queue.
+    if(now-lastProblem[host]<12000)avoidUntil[host]=Math.max(avoidUntil[host],now+45000);
+    lastProblem[host]=now;
+  }
+  function endpoint(asset,attempt,opening){
+    if(!lechMirror||!/^assets\/[a-z0-9_.-]+(\?|$)/i.test(asset.path))return 0;
+    if(!attempt){
+      const now=performance.now(),first=avoidUntil[0]>now,second=avoidUntil[1]>now;
+      const lag=lateStart||now>3850;
+      const split=opening&&lag&&(asset===manifest.walk||asset===manifest.pines||
+        asset.path.startsWith('assets/sky-'));
+      initialHost.set(asset,Number(!second&&(first||split)));
+    }
+    const host=(initialHost.get(asset)+attempt)%2;
+    // A rate-limited route stays closed for the rest of this page load,
+    // including retries already scheduled by other workers.
+    if(avoidUntil[host]!==Infinity)return host;
+    if(avoidUntil[1-host]===Infinity)throw Error('获取请求受限，请稍后重试');
+    return 1-host;
+  }
   const root = document.getElementById('wait');
   const manifest = JSON.parse(document.getElementById('files').textContent);
   const profile = touch ? 'touch' : 'desktop';
@@ -4137,30 +4163,41 @@ const inlineResource = (() => {
     if (hex !== asset.sha256) throw Error(asset.path + ' 校验失败');
   }
 
-  async function download(asset, attempt, onStall) {
+  async function download(asset, attempt, activity) {
     if(failed)throw Error('下载已停止');
-    const controller = new AbortController();
+    const host=endpoint(asset,attempt,!!activity);
+    const controller = new AbortController(),started=performance.now();
     transfers.add(controller);
-    // Time out stalled transfers. Do not penalize slow connections still making progress.
-    let timer,watch;
+    const limits=activity
+      ? (lechMirror?[lateStart?2300:3100,6000,8500]:[5400,6300,5400])
+      : (lechMirror?[4700,12500,32000]:[7900,15000,40000]);
+    // Restart the deadline on each received chunk. Parts still making
+    // progress keep their connection even on a low-bandwidth network.
+    let timer;
     const reset=()=>{
-      clearTimeout(timer);clearTimeout(watch);
-      // Give the rest of the world a chance when one optional scene file
-      // hangs. Only abort a stalled entry if the transfer stays idle.
-      if(onStall)watch=setTimeout(onStall,2900);
-      const limit=onStall?[5400,6300,5400]:[7900,15000,40000];
-      timer=setTimeout(()=>controller.abort(),limit[attempt]);
+      clearTimeout(timer);
+      timer=setTimeout(()=>{
+        if(lechMirror)slowOrigin(host);
+        controller.abort();
+      },limits[attempt]);
     };
     reset();
     try {
-      const alternate = attempt===1 && lechMirror && /^assets\/[a-z0-9_.-]+(\?|$)/i.test(asset.path);
-      const url = alternate ? lechMirror + asset.path : asset.path;
-      const part = alternate ? resume.get(asset) : null;
+      const url=host?lechMirror+asset.path:asset.path;
+      const part=attempt===1?resume.get(asset):null;
       resume.delete(asset);
-      const headers = part ? {Range:'bytes='+part.count+'-'} : {};
-      const response = await fetch(url, {headers,signal:controller.signal,referrerPolicy:'no-referrer',
-        credentials:'same-origin',cache:attempt ? 'reload':'force-cache'});
-      if (!response.ok) throw Error(asset.path + ' HTTP ' + response.status);
+      const headers=part?{Range:'bytes='+part.count+'-'}:{};
+      const response=await fetch(url,{headers,signal:controller.signal,referrerPolicy:'no-referrer',
+        priority:activity?'high':'auto',credentials:host?'omit':'same-origin',cache:attempt?'reload':'force-cache'});
+      if(!response.ok){
+        const error=Error(asset.path+' HTTP '+response.status);
+        error.temporary=response.status===429||response.status>=500;
+        if(lechMirror&&error.temporary){
+          slowOrigin(host);
+          if(response.status===429)avoidUntil[host]=Infinity;
+        }
+        throw error;
+      }
       let bytes;
       const offset=response.status===206 ? part?.count : 0;
       if(offset==null)throw Error(asset.path+' 分段传输异常');
@@ -4171,7 +4208,7 @@ const inlineResource = (() => {
         for (;;) {
           const {done, value} = await reader.read();
           if (done) break;
-          reset();
+          reset();activity?.();
           if (received + value.length > bytes.length) {
             controller.abort();
             throw Error(asset.path + ' 长度不符');
@@ -4181,6 +4218,19 @@ const inlineResource = (() => {
           if(lechMirror && !attempt && received>0 && received<bytes.length)
             resume.set(asset,{bytes,count:received});
           progress(asset, received);
+          // A trickle keeps ordinary idle timeouts alive. Compare the two
+          // connections, or detect a lone straggler after four successes.
+          if(activity&&lechMirror){
+            const elapsed=performance.now()-started,remaining=asset.size-received;
+            const faster=openingOK[1-host]>=2&&received<asset.size*.42&&elapsed>2350;
+            const rate=(received-offset)/elapsed; // bytes per millisecond
+            const tail=openingOK[0]+openingOK[1]===entrance.length-1&&elapsed>3400&&
+                       rate<48&&remaining>Math.max(65536,4500*rate);
+            if((!attempt&&(faster||tail))||(attempt&&tail&&elapsed>8500&&rate<8)){
+              slowOrigin(host);controller.abort();
+              throw new DOMException('Switching verified source','AbortError');
+            }
+          }
         }
         if (received !== asset.size) throw Error(asset.path + ' 数据不完整');
       } else {
@@ -4192,10 +4242,17 @@ const inlineResource = (() => {
       resume.delete(asset);
       if (bytes.length !== asset.size) throw Error(asset.path + ' 数据不完整');
       await verify(asset, bytes);
+      if(activity){
+        openingOK[host]++;
+        if(host||attempt)rerouted=true;
+      }
       return bytes;
+    } catch(error){
+      if(!failed&&lechMirror&&!controller.signal.aborted&&error.name==='TypeError')slowOrigin(host);
+      throw error;
     } finally {
       transfers.delete(controller);
-      clearTimeout(timer);clearTimeout(watch);
+      clearTimeout(timer);
     }
   }
 
@@ -4232,7 +4289,9 @@ const inlineResource = (() => {
           break;
         } catch (err) {
           if (attempt >= 2 || failed){resume.delete(asset);throw err}
-          if (asset.files && !(attempt===0 && lechMirror && resume.has(asset))) {
+          const retryPack=attempt===0&&lechMirror&&(resume.has(asset)||err.temporary||
+            err.name==='AbortError'||err.name==='TypeError');
+          if (asset.files && !retryPack) {
             // A stale CDN pack must never prevent an individual asset retry.
             let counted = asset.received || 0;
             for (const file of asset.files) {
@@ -4283,12 +4342,12 @@ const inlineResource = (() => {
     });
   }
 
-  async function packet(asset,type,onStall){
+  async function packet(asset,type,activity){
     let bytes;
     for(let attempt=0;!bytes;attempt++){
-      try{bytes=await download(asset,attempt,onStall)}
+      try{bytes=await download(asset,attempt,activity)}
       catch(error){
-        if(failed||attempt===2||attempt&&error.name==='AbortError')throw error;
+        if(failed||attempt===2||attempt&&!lechMirror&&error.name==='AbortError')throw error;
       }
     }
     const size=new DataView(bytes.buffer).getUint32(0,true);
@@ -4310,9 +4369,19 @@ const inlineResource = (() => {
       try {
         const {format}=await firstLight.selected;
         entrance=[manifest.walk,manifest.grove,manifest.pines,...manifest.horizon[format]];
-        const layers=entrance.map((file,i)=>firstLight.queued.then(()=>packet(file,i<3?'image/webp':'image/'+format,beginTransfer)));
+        // A single late packet must not bring the large world downloads
+        // forward while the other four packets are still flowing.
+        let idle,settled=false;
+        const activity=()=>{
+          if(settled||failed)return;
+          clearTimeout(idle);
+          idle=setTimeout(beginTransfer,lechMirror?5500:2900);
+        };
+        const start=firstLight.queued.then(activity);
+        const layers=entrance.map((file,i)=>start.then(()=>packet(file,i<3?'image/webp':'image/'+format,activity)));
         const packets=Promise.all(layers);
-        packets.catch(()=>{});
+        const stop=()=>{settled=true;clearTimeout(idle)};
+        packets.then(stop,stop);
         await library;
         // A stalled exposure must never hold a complete 3D scene hostage.
         await Promise.race([firstLight.ready,packets.then(()=>new Promise(ok=>setTimeout(ok,200)))]);
@@ -4379,7 +4448,7 @@ const inlineResource = (() => {
     // On a slower link compute identical heights and normals while fetching
     // the village. Reserve transfer slots for irreplaceable source data.
     const transfer = performance.getEntriesByName(new URL(manifest.walk.path,location.href).href).at(-1);
-    const derive = firstLight && (!transfer||transfer.transferSize>0&&transfer.duration>165)
+    const derive = firstLight && (rerouted||!transfer||transfer.transferSize>0&&transfer.duration>165)
       && !new URLSearchParams(location.search).has('tables');
     if(derive){
       selected=selected.filter(item=>{
