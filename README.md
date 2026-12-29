@@ -1,10 +1,10 @@
 # 雪落莱希 · Lech am Arlberg
 
-**[▶ 进入雪谷，直接开玩](https://wym671222-cyber.github.io/lech-snow/)**　·　[选一条雪道](#从哪里滑)　·　[操作指南](#怎么控制)　·　[素材与署名](CREDITS.md)
+**[▶ 进入雪谷，直接开玩](https://aiross.wang/apps/lech-snow/)**　·　[选一条雪道](#从哪里滑)　·　[操作指南](#怎么控制)　·　[素材与署名](CREDITS.md)
 
 脚下的雪路一直通到教堂。可以沿着木栏杆慢慢走进村子，也可以飞到山顶，在缆车下方一路滑到桥边。
 
-[![游戏画面，雪路两侧的木栏杆指向莱希村的钟楼，远处是阿尔卑斯山](docs/village.jpg)](https://wym671222-cyber.github.io/lech-snow/)
+[![游戏画面，雪路两侧的木栏杆指向莱希村的钟楼，远处是阿尔卑斯山](docs/village.jpg)](https://aiross.wang/apps/lech-snow/)
 
 **第一次来**　按 <kbd>K</kbd> → <kbd>5</kbd> → <kbd>Enter</kbd>，从开阔的东坡起滑。用 <kbd>A</kbd>、<kbd>D</kbd> 转弯，按住空格刹车。想先看看风景，直接按 <kbd>T</kbd> 沿雪路漫步，移动时就能自己接管。
 
@@ -57,7 +57,7 @@
 
 ## 打开与运行
 
-- [在线版](https://wym671222-cyber.github.io/lech-snow/)无需注册或安装。首次进入需载入约 41–43 MB 的程序和场景数据，之后可利用浏览器缓存。
+- [在线版](https://aiross.wang/apps/lech-snow/)无需注册或安装。首次进入需载入约 41–43 MB 的程序和场景数据，之后可利用浏览器缓存。
 - 请使用支持 WebGL 2 和硬件加速的浏览器。如果聊天应用里打不开，复制链接到系统浏览器。网络中断后可点「重新载入」。
 - 本地运行时下载或克隆本仓库，在仓库根目录执行下方命令，再打开 [127.0.0.1:8000](http://127.0.0.1:8000/)。网页要读取同目录的场景资源，双击 HTML 无法在本地加载它们。
 
@@ -71,6 +71,6 @@ python3 -m http.server 8000 --bind 127.0.0.1
 - `index.html` 包含入口、载入界面和资源清单。`src/loader.js` 并发读取同站资源，校验大小和摘要，失败时单独重试。
 - `assets/` 存放场景纹理、几何数据和物理引擎的二进制数据。`docs/` 只放展示截图。
 - `src/engine.js`、`landscape.js`、`forest.js` 和 `village.js` 绘制场景。`ski.js` 和 `controls.js` 处理滑行与输入，`audio.js` 和 `film.js` 处理声音与放映。
-- 修改脚本或替换资源后，运行 `python3 tools/manifest.py` 更新入口中的版本与完整性校验，再运行 `python3 tools/manifest.py --check`。GitHub Pages 从 `main` 分支根目录发布，无需安装前端依赖。
+- 修改脚本或替换资源后，运行 `python3 tools/manifest.py` 更新入口中的版本与完整性校验，再运行 `python3 tools/manifest.py --check`。在线版由 [Ross 的个人主页](https://aiross.wang/#explore) 托管，仓库保留源码、场景资源和操作说明。网页本身无需安装前端依赖。
 
 </details>
