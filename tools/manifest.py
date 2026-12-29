@@ -20,11 +20,16 @@ def refresh(html):
     start = html.index(tag) + len(tag)
     end = html.index('</script>', start)
     manifest = json.loads(html[start:end])
-    preload = []
+    walk_path = 'assets/walk.bin'
+    walk_bytes = (ROOT / walk_path).read_bytes()
+    url, _ = versioned(walk_path)
+    manifest['walk'] = dict(path=url, size=len(walk_bytes), sha256=hashlib.sha256(walk_bytes).hexdigest())
+    preload = [f'<link rel="preload" as="fetch" crossorigin="anonymous" href="{url}">']
     for script in manifest['scripts']:
         url, sri = versioned(script['path'].split('?')[0])
         script.update(path=url, integrity=sri)
-        preload.append(f'<link rel="preload" as="script" href="{url}" integrity="{sri}">')
+        if url.startswith('src/three.min.js'):
+            preload.append(f'<link rel="preload" as="script" href="{url}" integrity="{sri}">')
 
     ids = []
     for item in manifest['assets']:
@@ -43,8 +48,11 @@ def refresh(html):
     first = html.index('<link rel="preload"')
     last = html.index('>', html.rindex('<link rel="preload"')) + 1
     html = html[:first] + '\n'.join(preload) + html[last:]
-    url, _ = versioned('src/loader.js')
-    return re.sub(r'src/loader\.js\?v=[a-f0-9]+', url, html)
+    for name in ['walk-ground', 'walk', 'loader']:
+        path = f'src/{name}.js'
+        url, _ = versioned(path)
+        html = re.sub(re.escape(path) + r'\?v=[a-f0-9]+', url, html)
+    return html
 
 
 if __name__ == '__main__':

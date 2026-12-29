@@ -61,13 +61,32 @@
      return previousImage;
    };
  }
+ // Transfer the live walker after warmup, which temporarily moves the camera.
+ const walk=window.snowWalk,state=walk?.snapshot();
+ if(walk){
+   Object.assign(player,state.pose,{velocity:0,side:0,tilt:0,bob:0});
+   Object.assign(view,{yaw:player.yaw,pitch:player.pitch});
+   fovWanted=player.fov;
+   putBody({foot:state.moved});nearSolids(player,true);updateTrail(true);setCamera();
+   weather(0,true);lens(true);
+   Object.assign(controls,state.held);
+   if(state.trek)setTrek(true);
+ }
  const pendingPicker=arrival.stop(()=>{if(q('picker').hidden)mainAction('pick');else openPicker(false)});
  if(pendingPicker&&!renderMode)mainAction('pick');
  stamp=performance.now();
  q('wait').hidden=true;window.ready=window.albumReady=true;
+ if(walk){
+   if(!pendingPicker){
+     if(state.pad)q('joystick').resumePointer(state.pad);
+     if(state.look)q('gl').resumePointer(state.look);
+   }
+   walk.reveal();window.snowWalk=null;
+ }
+ performance.mark('lech-complete');
  function animate(t){let dt=clamp((t-stamp)*.001,.001,.054);stamp=t;frame(dt);requestAnimationFrame(animate)}
  document.addEventListener('visibilitychange',()=>{if(document.hidden)audio.motion()});
  if(!renderMode)requestAnimationFrame(animate)
-})().catch(e=>{arrival.stop();window.albumError=String(e.message||e);q('wait').innerText=/不完整|校验失败|内嵌资源/.test(window.albumError)?
+})().catch(e=>{arrival.stop();window.snowWalk?.failure();window.albumError=String(e.message||e);q('wait').innerText=/不完整|校验失败|内嵌资源/.test(window.albumError)?
  '场景数据不完整，请刷新页面重试。':'请使用较新版本的浏览器打开，并开启硬件加速。';console.error(e.stack)})
 

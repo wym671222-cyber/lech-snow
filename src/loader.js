@@ -29,12 +29,14 @@ const inlineResource = (() => {
     button.onclick = () => location.protocol === 'file:'
       ? location.assign(document.querySelector('link[rel="canonical"]').href) : location.reload();
     root.querySelector('button').replaceWith(button);
+    window.snowWalk?.failure();
   }
 
   // Count each byte at most once, even if a partial file has to be retried.
   let lastDraw = 0;
   const retrying = new Set();
   function progress(asset, size, force = false) {
+    if (asset === manifest.walk) return;
     const prior = asset.received || 0;
     if (size > prior) {
       complete += size - prior;
@@ -125,6 +127,30 @@ const inlineResource = (() => {
     });
   }
 
+  async function startWalk() {
+    const core = manifest.scripts.find(file => file.path.startsWith('src/three.min.js?'));
+    const library = loadScript(core).catch(() => loadScript(core));
+    const params = new URLSearchParams(location.search);
+    if (!params.has('render') && !params.has('full') && typeof DecompressionStream==='function'
+        && window.walkGround && window.mountSnowWalk) {
+      try {
+        const [packet] = await Promise.all([download(manifest.walk, 0), library]);
+        const stream = new Blob([packet]).stream().pipeThrough(new DecompressionStream('gzip'));
+        const data = await new Response(stream).json();
+        window.snowWalk = await window.mountSnowWalk(data);
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if (!window.snowWalk) return;
+          performance.mark('lech-walk');
+          window.walkReady = true;
+        }));
+      } catch (error) {
+        console.warn('快速步行区未能载入，将继续打开完整雪谷。', error);
+      }
+    }
+    await library;
+    return manifest.scripts.filter(file => file !== core);
+  }
+
   async function start() {
     if (location.protocol === 'file:') throw Error('需要 HTTP 服务');
     // Check WebGL before requesting the large scene. Release the probe immediately.
@@ -134,16 +160,26 @@ const inlineResource = (() => {
       throw Error('WebGL 2 不可用');
     }
     probe.getExtension('WEBGL_lose_context')?.loseContext();
+    const scripts = await startWalk();
+    // Fetch the full game only after movement and collision are available.
+    for (const file of scripts) {
+      const hint = document.createElement('link');
+      hint.rel = 'preload';
+      hint.as = 'script';
+      hint.href = file.path;
+      hint.integrity = file.integrity;
+      document.head.append(hint);
+    }
     const queue = selected.sort((a, b) => b.size - a.size);
     arrival.phase(0, '正在连接雪谷');
-    // Share the homepage uplink. More simultaneous large files can starve later requests.
-    await Promise.all([worker(queue), worker(queue)]);
+    // Bound simultaneous transfers and decode buffers on slow and mobile networks.
+    await Promise.all(Array.from({length: touch ? 3 : 4}, () => worker(queue)));
     // All classic scripts share the original global lexical environment, in source order.
     // A classic script can load successfully yet throw during initialization.
     const onError = event => failure(event.error || Error(event.message));
     window.addEventListener('error', onError);
     try {
-      for (const file of manifest.scripts) {
+      for (const file of scripts) {
         if (failed) break;
         await loadScript(file);
       }

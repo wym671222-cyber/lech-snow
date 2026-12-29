@@ -1,28 +1,18 @@
 <!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-<link rel="canonical" href="https://aiross.wang/apps/lech-snow/">
+<link rel="canonical" href="https://wym671222-cyber.github.io/lech-snow/">
 <meta name="description" content="在奥地利莱希的雪山与教堂之间自由漫步、滑雪和飞行。五个起点，支持键盘和触屏。">
 <meta property="og:title" content="雪落莱希 · 从雪道滑进阿尔卑斯山村">
 <meta property="og:description" content="选一条雪道，绕过红蓝旗杆，沿着山坡滑到钟楼脚下。打开浏览器就能玩。">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://aiross.wang/apps/lech-snow/">
-<meta property="og:image" content="https://aiross.wang/apps/lech-snow/docs/village.jpg">
+<meta property="og:url" content="https://wym671222-cyber.github.io/lech-snow/">
+<meta property="og:image" content="https://wym671222-cyber.github.io/lech-snow/docs/village.jpg">
 <meta property="og:image:width" content="1440">
 <meta property="og:image:height" content="810">
 <meta property="og:image:alt" content="从雪路望向莱希教堂和远山的游戏截图">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23203751'/%3E%3Cpath fill='white' d='M4 37L19 10 26 24 32 15 45 37Z'/%3E%3C/svg%3E">
-<link rel="preload" as="script" href="src/physics.js?v=46856654d17e" integrity="sha256-RoVmVNF+pmobhcphfOlOmGsD1nRHFpPnHEy+9AR0f6U=">
+<link rel="preload" as="fetch" crossorigin="anonymous" href="assets/walk.bin?v=16ac647cfc9f">
 <link rel="preload" as="script" href="src/three.min.js?v=f8bc213e9e9c" integrity="sha256-+LwhPp6cfodXh4ulmJ9IrpkAGV6RP7bMrj91SRIvEUs=">
-<link rel="preload" as="script" href="src/forest.js?v=0f8450b5ffa4" integrity="sha256-D4RQtf+ks7+1OF0m/hLrZzv0mrzWe44F3OqiV5W1gNk=">
-<link rel="preload" as="script" href="src/audio.js?v=e7c9db32c2f3" integrity="sha256-58nbMsLzMOLPGEyNd9vMXX6QcQP07zwK6Q9TFM5WkOY=">
-<link rel="preload" as="script" href="src/terrain.js?v=defcb147fa66" integrity="sha256-3vyxR/pmFl/63OuhjLIhPIs2KqTSMspGfFjkWlrlifk=">
-<link rel="preload" as="script" href="src/engine.js?v=3b97c77161cb" integrity="sha256-O5fHcWHLGkouzTab4B0X7qzdCUGcVdPAJ1bTLXRj5jg=">
-<link rel="preload" as="script" href="src/landscape.js?v=d748b3040a4c" integrity="sha256-10izBApMcOYOoIxCnoayu2Z0wG6vKXHKn3x8FfWRY80=">
-<link rel="preload" as="script" href="src/ski.js?v=fdcb28090106" integrity="sha256-/csoCQEGtbVZPUYFzOYhlYsMzUASvArjR9R3YThIyw8=">
-<link rel="preload" as="script" href="src/village.js?v=a637186b28e6" integrity="sha256-pjcYayjmPtNNNoUWwbtZwhuzWR9LIVHhxSLeo+MdFGo=">
-<link rel="preload" as="script" href="src/film.js?v=008d2a22a9c3" integrity="sha256-AI0qIqnDahJPsNw3yhSZU5f8EOwz94H8upWZo1taWnU=">
-<link rel="preload" as="script" href="src/controls.js?v=d0b5c21e0352" integrity="sha256-0LXCHgNSacEKrlVWn4lN1oUxyGmYPwrI96paCjIM1M8=">
-<link rel="preload" as="script" href="src/start.js?v=9ae3d0001e76" integrity="sha256-muPQAB52eNnopNe2SOgmegtnwIcG9bKJQgCTbK++3Gs=">
 <!--
 The MIT License
 
@@ -71,7 +61,7 @@ THE SOFTWARE.
   <span class="place" lang="de">LECH AM ARLBERG</span>
   <b>雪落莱希</b>
   <div class="rail" aria-hidden="true"><i></i></div>
-  <span class="stage" role="status">正在读取雪谷</span>
+  <span class="stage" role="status">正在打开山间小路</span>
   <button type="button" aria-pressed="false" aria-keyshortcuts="K"><kbd>K</kbd><span>进入后选雪道</span></button>
  </div>
 </div>
@@ -104,11 +94,15 @@ const arrival=(()=>{
  }else button.hidden=true;
  return {
   openedAt:0,
-  phase(f,title){stage.textContent=title;rail.style.transform='scaleX('+f+')'},
+  phase(f,title){
+   stage.textContent=title;
+   rail.style.transform='scaleX('+f+')';
+   window.snowWalk?.status(f,title);
+  },
   stop(toggle){
    // 浏览器可能在撤下遮罩之后才派发先前的点击。按点击当时的按钮区域处理，避免点穿。
    if(toggle&&!exporting){
-    const r=button.getBoundingClientRect();
+    const r=(document.querySelector('#firstWalk .pick')||button).getBoundingClientRect();
     const delayed=e=>{
      if(!(e.timeStamp>0&&e.timeStamp<this.openedAt))return;
      e.stopImmediatePropagation();
@@ -525,14 +519,21 @@ const arrival=(()=>{
       "integrity": "sha256-AI0qIqnDahJPsNw3yhSZU5f8EOwz94H8upWZo1taWnU="
     },
     {
-      "path": "src/controls.js?v=d0b5c21e0352",
-      "integrity": "sha256-0LXCHgNSacEKrlVWn4lN1oUxyGmYPwrI96paCjIM1M8="
+      "path": "src/controls.js?v=5b0ff9d96ccc",
+      "integrity": "sha256-Ww/52WzMPdDQGJXldZtfAYQshNxszOLNIGnhJ4JQKME="
     },
     {
-      "path": "src/start.js?v=9ae3d0001e76",
-      "integrity": "sha256-muPQAB52eNnopNe2SOgmegtnwIcG9bKJQgCTbK++3Gs="
+      "path": "src/start.js?v=70d6ac387bcb",
+      "integrity": "sha256-cNasOHvLdW61rXivJAcVbh7sG5J7Jt1J8e0GRKwRiwk="
     }
-  ]
+  ],
+  "walk": {
+    "path": "assets/walk.bin?v=16ac647cfc9f",
+    "size": 589716,
+    "sha256": "16ac647cfc9fd76e63110955738cafe5195e5a51af573566c8cf8303e50aef89"
+  }
 }</script>
-<script src="src/loader.js?v=f7b0c0a5db8d" onerror="document.querySelector('#wait .stage').textContent='网络连接失败，请刷新重试'"></script>
+<script defer src="src/walk-ground.js?v=cee590320a97"></script>
+<script defer src="src/walk.js?v=a5423df7071a"></script>
+<script defer src="src/loader.js?v=ad7a307a3e1c" onerror="document.querySelector('#wait .stage').textContent='网络连接失败，请刷新重试'"></script>
 </body></html>

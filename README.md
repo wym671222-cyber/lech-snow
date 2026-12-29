@@ -1,14 +1,16 @@
 # 雪落莱希 · Lech am Arlberg
 
-**[▶ 进入雪谷，直接开玩](https://aiross.wang/apps/lech-snow/)**　·　[选一条雪道](#从哪里滑)　·　[操作指南](#怎么控制)　·　[素材与署名](CREDITS.md)
+**[▶ 进入雪谷，直接开玩](https://wym671222-cyber.github.io/lech-snow/)**　·　[选一条雪道](#从哪里滑)　·　[操作指南](#怎么控制)　·　[素材与署名](CREDITS.md)
 
 脚下的雪路一直通到教堂。可以沿着木栏杆慢慢走进村子，也可以飞到山顶，在缆车下方一路滑到桥边。
 
-[![游戏画面，雪路两侧的木栏杆指向莱希村的钟楼，远处是阿尔卑斯山](docs/village.jpg)](https://aiross.wang/apps/lech-snow/)
+[![游戏画面，雪路两侧的木栏杆指向莱希村的钟楼，远处是阿尔卑斯山](docs/village.jpg)](https://wym671222-cyber.github.io/lech-snow/)
 
-**第一次来**　按 <kbd>K</kbd> → <kbd>5</kbd> → <kbd>Enter</kbd>，从开阔的东坡起滑。用 <kbd>A</kbd>、<kbd>D</kbd> 转弯，按住空格刹车。想先看看风景，直接按 <kbd>T</kbd> 沿雪路漫步，移动时就能自己接管。
+**第一次来**　看到雪路就能用 <kbd>WASD</kbd> 走动，拖动画面环视，或按 <kbd>T</kbd> 沿雪路自动漫步。右上角显示雪道与飞行的加载进度。场景就绪后，会从你走到的位置继续。
 
-**手机或平板**　建议横屏。载入时点「进入后选雪道」，选好起点再点「出发」。左手推摇杆，右手拖动画面看方向，点「跳」或按住「刹车」控制滑行。
+**想直接滑雪**　按 <kbd>K</kbd> 预约选道。等地图打开后，按 <kbd>5</kbd> 和 <kbd>Enter</kbd> 从开阔的东坡起滑。用 <kbd>A</kbd>、<kbd>D</kbd> 转弯，按住空格刹车。
+
+**手机或平板**　建议横屏。载入时点「预约选道」，选好起点再点「出发」。左手推摇杆，右手拖动画面看方向，点「跳」或按住「刹车」控制滑行。
 
 ## 从哪里滑
 
@@ -57,8 +59,8 @@
 
 ## 打开与运行
 
-- [在线版](https://aiross.wang/apps/lech-snow/)无需注册或安装。第一次需下载约 41–43 MB 的程序和场景数据，网络较慢时可能要等两分钟。再次进入可利用浏览器缓存。
-- 请使用支持 WebGL 2 和硬件加速的浏览器。如果聊天应用里打不开，复制链接到系统浏览器。网络中断后可点「重新载入」。
+- [在线版](https://wym671222-cyber.github.io/lech-snow/)无需注册或安装。首批程序与雪坡数据合计约 1.31 MB（未计 HTTP 压缩），可在约 112 × 142 米的雪坡上步行、环视、碰撞。雪道、飞行、天气、音效和整个村庄在后台加载，全部数据约 41–44 MB。网络较慢时请留意右上角进度。再次进入可利用浏览器缓存。
+- 请使用支持 WebGL 2 和硬件加速的浏览器。如果聊天应用里打不开，复制链接到系统浏览器。如果完整场景下载失败，已打开的雪坡仍可漫步，联网后可点「重新加载」。缺少解压支持的浏览器会直接加载完整场景。
 - 本地运行时下载或克隆本仓库，在仓库根目录执行下方命令，再打开 [127.0.0.1:8000](http://127.0.0.1:8000/)。网页要读取同目录的场景资源，双击 HTML 无法在本地加载它们。
 
 ```sh
@@ -71,6 +73,7 @@ python3 -m http.server 8000 --bind 127.0.0.1
 - `index.html` 包含入口、载入界面和资源清单。`src/loader.js` 并发读取同站资源，校验大小和摘要，失败时单独重试。
 - `assets/` 存放场景纹理、几何数据和物理引擎的二进制数据。`docs/` 只放展示截图。
 - `src/engine.js`、`landscape.js`、`forest.js` 和 `village.js` 绘制场景。`ski.js` 和 `controls.js` 处理滑行与输入，`audio.js` 和 `film.js` 处理声音与放映。
-- 修改脚本或替换资源后，运行 `python3 tools/manifest.py` 更新入口中的版本与完整性校验，再运行 `python3 tools/manifest.py --check`。在线版由 [Ross 的个人主页](https://aiross.wang/#explore) 托管，仓库保留源码、场景资源和操作说明。网页本身无需安装前端依赖。
+- 修改脚本或替换资源后，运行 `python3 tools/manifest.py` 更新入口中的版本与完整性校验，再运行 `python3 tools/manifest.py --check`。在线版由 GitHub Pages 托管，[Ross 的个人主页](https://aiross.wang/#explore) 提供介绍与试玩入口。游玩无需安装前端依赖。
+- `src/walk.js` 和 `src/walk-ground.js` 负责首段步行与碰撞。更改地形、植被、道路、碰撞或建筑后，先更新清单并启动上面的本地服务器。在已安装 Playwright 和 Chromium 的开发环境中运行 `LECH_LOCAL=http://127.0.0.1:8000/ node tools/bake.cjs`，它通过 `tools/walk-data.cjs` 从完整版提取地形、路线与碰撞，并把同一场景的视图和树木写入 `assets/walk.bin`。再更新并校验清单。可用 `?full=1` 跳过快速步行，对比原场景。
 
 </details>

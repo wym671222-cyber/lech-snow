@@ -503,12 +503,26 @@ function initialize(){
  canvas.onpointerdown=ev=>{wake();if(film||airSolo)return;pid=ev.pointerId;at.x=ev.clientX;at.y=ev.clientY;canvas.setPointerCapture(pid);};
  canvas.onpointermove=ev=>{if(pid!==ev.pointerId)return;lookingUntil=now+3.5;let f=1.31/Math.max(460,canvas.clientHeight);view.yaw-=(ev.clientX-at.x)*f;view.pitch-=(ev.clientY-at.y)*f;at.x=ev.clientX;at.y=ev.clientY};
  canvas.onlostpointercapture=()=>pid=null;
+ canvas.resumePointer=p=>{
+   try{canvas.setPointerCapture(p.id)}catch{return}
+   pid=p.id;at.x=p.x;at.y=p.y;
+ };
  canvas.onwheel=ev=>{ev.preventDefault();if(!film&&!airSolo)fovWanted=clamp(fovWanted+ev.deltaY*.045,32,76)};
  const stick=q('joystick');
- function dragStick(e){if(e.pointerId!==jo)return;let b=stick.getBoundingClientRect(),x=(e.clientX-b.left-b.width/2)/(b.width*.42),z=(e.clientY-b.top-b.height/2)/(b.width*.42),r=hypot(x,z);
+ let offsetX=0,offsetY=0;
+ function dragStick(e){if(e.pointerId!==jo)return;let b=stick.getBoundingClientRect(),x=(e.clientX+offsetX-b.left-b.width/2)/(b.width*.42),z=(e.clientY+offsetY-b.top-b.height/2)/(b.width*.42),r=hypot(x,z);
  joy.x=x/max(1,r);joy.y=z/max(1,r);controls.run=r>1.12;q('stick').style.transform='translate('+joy.x*63+'%,'+joy.y*63+'%)'}
  stick.onpointerdown=ev=>{wake();jo=ev.pointerId;stick.setPointerCapture(jo);dragStick(ev)};stick.onpointermove=dragStick;
- function release(){joy.x=joy.y=0;jo=null;q('stick').style.transform='';controls.run=false}
+ // Keep the displacement of the held finger even when the two pads differ in size.
+ stick.resumePointer=p=>{
+   try{stick.setPointerCapture(p.id)}catch{return}
+   const b=stick.getBoundingClientRect();
+   jo=p.id;
+   offsetX=b.left+b.width*(.5+.42*p.x)-p.clientX;
+   offsetY=b.top+b.height*(.5+.42*p.z)-p.clientY;
+   dragStick({...p,pointerId:jo});
+ };
+ function release(){offsetX=offsetY=joy.x=joy.y=0;jo=null;q('stick').style.transform='';controls.run=false}
  stick.onlostpointercapture=release;
  window.addEventListener('blur',()=>{release();for(let k in controls)controls[k]=false});
 
