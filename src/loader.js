@@ -176,26 +176,45 @@ const inlineResource = (() => {
     }
   }
 
-  function loadScript(file) {
+  // A failed preload may be reused by the next script element. Give a retry
+  // a fresh URL but keep the same integrity check. Never replay an executed script.
+  async function loadScript(file) {
+    for (let attempt=0; !failed; attempt++) {
+      try {
+        return await insertScript(file,attempt);
+      } catch (err) {
+        if (attempt===2 || failed) throw err;
+        await new Promise(resolve=>setTimeout(resolve,400*(attempt+1)));
+      }
+    }
+  }
+
+  function insertScript(file,attempt) {
     return new Promise((resolve, reject) => {
       const script = document.createElement('script');
-      script.src = file.path;
+      const url = new URL(file.path,location.href);
+      if (attempt) url.searchParams.set('retry',attempt);
+      script.src = url.href;
       script.integrity = file.integrity;
       script.async = false;
       script.onload = resolve;
-      script.onerror = () => reject(Error('载入失败 ' + file.path));
+      script.onerror = () => {
+        script.remove();
+        reject(Error('载入失败 ' + file.path));
+      };
       document.head.append(script);
     });
   }
 
   async function startWalk() {
     const core = manifest.scripts.find(file => file.path.startsWith('src/three.min.js?'));
-    const library = loadScript(core).catch(() => loadScript(core));
+    const library = loadScript(core);
     const params = new URLSearchParams(location.search);
     if (!params.has('render') && !params.has('full') && typeof DecompressionStream==='function'
         && window.walkGround && window.mountSnowWalk) {
       try {
-        const terrain = download(manifest.walk,0).then(packet=>{
+        const terrain = download(manifest.walk,0)
+          .catch(()=>download(manifest.walk,1)).then(packet=>{
           const stream = new Blob([packet]).stream().pipeThrough(new DecompressionStream('gzip'));
           return new Response(stream).json();
         });

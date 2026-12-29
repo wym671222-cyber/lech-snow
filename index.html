@@ -574,5 +574,20 @@ const arrival=(()=>{
     }
   ]
 }</script>
-<script defer src="assets/entry.js?v=ac977358c46e" integrity="sha256-rJdzWMRuRvTNOsBTWc5/lQ912hIcdBJWqae2Z1tY+c0=" onerror="document.querySelector('#wait .stage').textContent='网络连接失败，请刷新重试'"></script>
+<script>
+function retryEntry(script){
+  const attempt=Number(script.dataset.retry||0)+1;
+  const label=document.querySelector('#wait .stage');
+  if(attempt>2){label.textContent='网络连接失败，请刷新重试';return}
+  label.textContent='连接中断，正在重试';
+  const next=document.createElement('script');
+  const url=new URL(script.src);
+  url.searchParams.set('retry',attempt);
+  next.src=url.href;next.integrity=script.integrity;
+  next.dataset.retry=String(attempt);
+  next.onerror=()=>retryEntry(next);
+  setTimeout(()=>document.head.append(next),attempt*400);
+}
+</script>
+<script defer src="assets/entry.js?v=8f0c764e48c2" integrity="sha256-jwx2TkjCaRk+wmHYlQqpv+5ri3/JRD9ckCpYJXEnGaQ=" onerror="retryEntry(this)"></script>
 </body></html>
