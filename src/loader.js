@@ -110,7 +110,6 @@ const inlineResource = (() => {
       }
       retrying.delete(asset.id);
       progress(asset, asset.size, true);
-
     }
   }
 
@@ -137,7 +136,8 @@ const inlineResource = (() => {
     probe.getExtension('WEBGL_lose_context')?.loseContext();
     const queue = selected.sort((a, b) => b.size - a.size);
     arrival.phase(0, '正在连接雪谷');
-    await Promise.all(Array.from({length: 6}, () => worker(queue)));
+    // Share the homepage uplink. More simultaneous large files can starve later requests.
+    await Promise.all([worker(queue), worker(queue)]);
     // All classic scripts share the original global lexical environment, in source order.
     // A classic script can load successfully yet throw during initialization.
     const onError = event => failure(event.error || Error(event.message));
