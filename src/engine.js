@@ -3,7 +3,7 @@
 const T=THREE,V=T.Vector3,C=T.Color, {max,min,cos,sin,exp,PI,hypot,abs,pow,sqrt,floor,atan2}=Math;
 const sat=x=>Math.min(1,Math.max(0,x)), clamp=(x,a,b)=>max(a,min(x,b)), mix=(a,b,t)=>a+(b-a)*t, S=x=>sat(x)**2*(3-2*sat(x)), sm=(a,b,x)=>S((x-a)/(b-a)), damp=(a,b,k,dt)=>mix(a,b,1-exp(-k*dt)),turn=(a,b)=>atan2(sin(b-a),cos(b-a));
 let seed=282998;const R=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296),rand=(a,b)=>mix(a,b,R()), q=id=>document.getElementById(id);
-const renderMode=new URLSearchParams(location.search).has('render'), touch=matchMedia('(pointer:coarse)').matches;
+const renderMode=new URLSearchParams(location.search).has('render');
 const scene=new T.Scene(),cam=new T.PerspectiveCamera(59,16/9,.08,22000),renderer=new T.WebGLRenderer({canvas:q('gl'),antialias:false,depth:false,alpha:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;renderer.setClearColor(0x597cab);
 scene.fog=new T.FogExp2(0xcdd8eb,.008);

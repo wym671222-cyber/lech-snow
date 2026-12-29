@@ -1,9 +1,13 @@
 // Same-origin assets. Give each binary its own ArrayBuffer so typed views start at byte 0.
+// Match the terrain resolution once, even if a pointer is attached mid-download.
+const touch = matchMedia('(pointer:coarse)').matches;
 const inlineResource = (() => {
   const assets = new Map();
   const root = document.getElementById('wait');
   const manifest = JSON.parse(document.getElementById('files').textContent);
-  const total = manifest.assets.reduce((n, item) => n + item.size, 0);
+  const profile = touch ? 'touch' : 'desktop';
+  const selected = manifest.assets.filter(item => !item.profile || item.profile === profile);
+  const total = selected.reduce((n, item) => n + item.size, 0);
   let complete = 0;
   let failed = false;
   let unsupported = false;
@@ -27,13 +31,56 @@ const inlineResource = (() => {
     root.querySelector('button').replaceWith(button);
   }
 
-  async function download(asset) {
+  // Count each byte at most once, even if a partial file has to be retried.
+  let lastDraw = 0;
+  const retrying = new Set();
+  function progress(asset, size, force = false) {
+    const prior = asset.received || 0;
+    if (size > prior) {
+      complete += size - prior;
+      asset.received = size;
+    }
+    const now = performance.now();
+    if (failed || (!force && now - lastDraw < 140)) return;
+    lastDraw = now;
+    const label = retrying.size ? '正在重试' : '正在载入雪谷';
+    arrival.phase(.70 * complete / total,
+      label + ' · ' + (complete / 1e6).toFixed(1) + ' / ' + (total / 1e6).toFixed(1) + ' MB');
+  }
+
+  async function download(asset, attempt) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 60000);
+    // Time out stalled transfers. Do not penalize slow connections still making progress.
+    let timer;
+    const reset = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => controller.abort(), [25000, 45000, 90000][attempt]);
+    };
+    reset();
     try {
-      const response = await fetch(asset.path, {signal: controller.signal, cache: asset.retry ? 'reload' : 'default'});
+      const response = await fetch(asset.path, {signal: controller.signal, cache: attempt ? 'reload' : 'default'});
       if (!response.ok) throw Error(asset.path + ' HTTP ' + response.status);
-      const bytes = new Uint8Array(await response.arrayBuffer());
+      let bytes;
+      if (response.body?.getReader) {
+        const reader = response.body.getReader();
+        bytes = new Uint8Array(asset.size);
+        let received = 0;
+        for (;;) {
+          const {done, value} = await reader.read();
+          if (done) break;
+          reset();
+          if (received + value.length > bytes.length) {
+            controller.abort();
+            throw Error(asset.path + ' 长度不符');
+          }
+          bytes.set(value, received);
+          received += value.length;
+          progress(asset, received);
+        }
+        if (received !== asset.size) throw Error(asset.path + ' 数据不完整');
+      } else {
+        bytes = new Uint8Array(await response.arrayBuffer());
+      }
       if (bytes.length !== asset.size) throw Error(asset.path + ' 数据不完整');
       if (globalThis.crypto?.subtle) {
         const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
@@ -51,20 +98,19 @@ const inlineResource = (() => {
       const asset = queue.shift();
       for (let attempt = 0; ; attempt++) {
         try {
-          const content = await download(asset);
+          const content = await download(asset, attempt);
           assets.set(asset.id, content);
           break;
         } catch (err) {
           if (attempt >= 2 || failed) throw err;
-          asset.retry = true;
+          retrying.add(asset.id);
+          progress(asset, 0, true);
           await new Promise(resolve => setTimeout(resolve, 600 * (attempt + 1)));
         }
       }
-      if (!failed) {
-        complete += asset.size;
-        arrival.phase(.70 * complete / total,
-          '正在载入雪谷 · ' + (complete / 1e6).toFixed(1) + ' / ' + (total / 1e6).toFixed(1) + ' MB');
-      }
+      retrying.delete(asset.id);
+      progress(asset, asset.size, true);
+
     }
   }
 
@@ -89,7 +135,7 @@ const inlineResource = (() => {
       throw Error('WebGL 2 不可用');
     }
     probe.getExtension('WEBGL_lose_context')?.loseContext();
-    const queue = manifest.assets.slice().sort((a, b) => b.size - a.size);
+    const queue = selected.sort((a, b) => b.size - a.size);
     arrival.phase(0, '正在连接雪谷');
     await Promise.all(Array.from({length: 6}, () => worker(queue)));
     // All classic scripts share the original global lexical environment, in source order.
