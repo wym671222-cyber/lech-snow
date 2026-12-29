@@ -1,0 +1,536 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
+<link rel="canonical" href="https://wym671222-cyber.github.io/lech-snow/">
+<meta name="description" content="在奥地利莱希的雪山与教堂之间自由漫步、滑雪和飞行。五个起点，支持键盘和触屏。">
+<meta property="og:title" content="雪落莱希 · 从雪道滑进阿尔卑斯山村">
+<meta property="og:description" content="选一条雪道，绕过红蓝旗杆，沿着山坡滑到钟楼脚下。打开浏览器就能玩。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://wym671222-cyber.github.io/lech-snow/">
+<meta property="og:image" content="https://wym671222-cyber.github.io/lech-snow/docs/village.jpg">
+<meta property="og:image:width" content="1440">
+<meta property="og:image:height" content="810">
+<meta property="og:image:alt" content="从雪路望向莱希教堂和远山的游戏截图">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23203751'/%3E%3Cpath fill='white' d='M4 37L19 10 26 24 32 15 45 37Z'/%3E%3C/svg%3E">
+<link rel="preload" as="script" href="src/physics.js?v=46856654d17e" integrity="sha256-RoVmVNF+pmobhcphfOlOmGsD1nRHFpPnHEy+9AR0f6U=">
+<link rel="preload" as="script" href="src/three.min.js?v=f8bc213e9e9c" integrity="sha256-+LwhPp6cfodXh4ulmJ9IrpkAGV6RP7bMrj91SRIvEUs=">
+<link rel="preload" as="script" href="src/forest.js?v=0f8450b5ffa4" integrity="sha256-D4RQtf+ks7+1OF0m/hLrZzv0mrzWe44F3OqiV5W1gNk=">
+<link rel="preload" as="script" href="src/audio.js?v=e7c9db32c2f3" integrity="sha256-58nbMsLzMOLPGEyNd9vMXX6QcQP07zwK6Q9TFM5WkOY=">
+<link rel="preload" as="script" href="src/terrain.js?v=defcb147fa66" integrity="sha256-3vyxR/pmFl/63OuhjLIhPIs2KqTSMspGfFjkWlrlifk=">
+<link rel="preload" as="script" href="src/engine.js?v=22da432012dc" integrity="sha256-ItpDIBLcfPpw8UEiLWbazVJfWfQ1SsWKRREarjOfQQ8=">
+<link rel="preload" as="script" href="src/landscape.js?v=d748b3040a4c" integrity="sha256-10izBApMcOYOoIxCnoayu2Z0wG6vKXHKn3x8FfWRY80=">
+<link rel="preload" as="script" href="src/ski.js?v=fdcb28090106" integrity="sha256-/csoCQEGtbVZPUYFzOYhlYsMzUASvArjR9R3YThIyw8=">
+<link rel="preload" as="script" href="src/village.js?v=a637186b28e6" integrity="sha256-pjcYayjmPtNNNoUWwbtZwhuzWR9LIVHhxSLeo+MdFGo=">
+<link rel="preload" as="script" href="src/film.js?v=008d2a22a9c3" integrity="sha256-AI0qIqnDahJPsNw3yhSZU5f8EOwz94H8upWZo1taWnU=">
+<link rel="preload" as="script" href="src/controls.js?v=d0b5c21e0352" integrity="sha256-0LXCHgNSacEKrlVWn4lN1oUxyGmYPwrI96paCjIM1M8=">
+<link rel="preload" as="script" href="src/start.js?v=a7688ed2925c" integrity="sha256-p2iO0pJc7chNowuNju0kOx8c84Nh0ZAhMA7pdWdKt0s=">
+<!--
+The MIT License
+
+Copyright © 2010-2023 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+--><meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover"><title>雪落莱希 · 漫步、滑雪与飞行</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}body,html{margin:0;width:100%;height:100%;background:#091420;color:#fff;overflow:hidden;overscroll-behavior:none;font:14px/1.4 "PingFang SC","Microsoft Yahei",system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}body{display:grid;place-items:center;background:radial-gradient(ellipse at 50% 35%,#344155,#101921 88%)}main{height:100vh;height:100dvh;width:100vw;position:relative;isolation:isolate;overflow:hidden;background:#192537;container-type:size;box-shadow:0 0 110px #0006}canvas{display:block;width:100%;height:100%;touch-action:none}#wait{position:absolute;inset:0;display:grid;place-items:center;z-index:9;text-align:center;font-weight:400;letter-spacing:.12em;background:linear-gradient(170deg,#b35769,#d9947b 20%,#8192af 39%,#192b44 80%)}#wait div{max-width:90cqw}#wait b{font:500 clamp(28px,6cqmin,80px) 'Songti SC',serif;letter-spacing:.24em}#wait small{display:block;margin-top:1.5em}#hud{position:absolute;inset:0;pointer-events:none}#hud>*{pointer-events:auto}#wait[hidden],[hidden]{display:none!important}button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation;border:none;background:none;padding:0}
+</style></head>
+<body><main id="app"><canvas id="gl"></canvas><div id="hud"></div><style>
+#wait {background:linear-gradient(171deg,#ad6c75,#d9967b 17%,#6483a3 42%,#243f5d 69%,#122738);color:#fafcff}
+#wait .opening {width:min(88vw,480px);display:flex;flex-direction:column;align-items:center;gap:0}
+#wait .place {font:500 clamp(10px,1.5vmin,12px)/1.5 system-ui;letter-spacing:.38em;text-indent:.38em;opacity:.86}
+#wait b {margin:16px 0 8px;line-height:1.3;text-indent:.24em;text-shadow:0 2px 14px #18375340}
+#wait .rail {width:min(280px,70vw);height:2px;background:#e9f5ff3b;overflow:hidden;border-radius:1px;margin:32px auto 12px}
+#wait .rail i {background:#fff;display:block;height:100%;transform-origin:left;transform:scaleX(.02);transition:transform .18s linear}
+#wait .stage {font-size:13px;line-height:20px;letter-spacing:.1em}
+#wait button {display:inline-flex;align-items:center;justify-content:center;margin:28px 0 0;gap:8px;min-height:44px;padding:8px 20px;border:1px solid #d6e7f668;background:#132e4733;border-radius:24px;color:inherit;font:500 14px/20px system-ui;letter-spacing:.04em;cursor:pointer;touch-action:manipulation}
+#wait button:hover,#wait button[aria-pressed=true] {background:#142f4e70;border-color:#e6f5ffbd}
+#wait button:focus-visible {outline:2px solid #fff;outline-offset:4px}
+#wait kbd {border:1px solid #fff6;min-width:22px;font:500 12px/20px system-ui;border-radius:5px}
+@media (pointer:coarse){#wait kbd{display:none}}
+@media (max-height:460px){#wait b{margin:8px 0 0}#wait .rail,#wait button{margin-top:16px}}
+@media (prefers-reduced-motion:reduce){#wait .rail i{transition:none}}
+</style>
+<div id="wait">
+ <div class="opening">
+  <span class="place" lang="de">LECH AM ARLBERG</span>
+  <b>雪落莱希</b>
+  <div class="rail" aria-hidden="true"><i></i></div>
+  <span class="stage" role="status">正在读取雪谷</span>
+  <button type="button" aria-pressed="false" aria-keyshortcuts="K"><kbd>K</kbd><span>进入后选雪道</span></button>
+ </div>
+</div>
+<script>
+// 最先绑定选道意图。载入期间不把方向、跳跃、快门等动作排队送进世界。
+const arrival=(()=>{
+ const box=document.getElementById('wait'),stage=box.querySelector('.stage'),rail=box.querySelector('i');
+ const button=box.querySelector('button'),label=button.querySelector('span');
+ const exporting=new URLSearchParams(location.search).has('render');
+ let pending=false,clearedAt=0;
+ function select(value){
+  pending=value;
+  label.textContent=value?'将打开选道 · 取消':'进入后选雪道';
+  button.setAttribute('aria-pressed',String(value));
+ }
+ function keys(e){
+  if(e.metaKey||e.altKey||e.ctrlKey||e.isComposing)return;
+  if(e.code==='KeyK'||e.key==='Escape'){
+   e.stopImmediatePropagation();e.preventDefault();
+   if(!e.repeat&&e.timeStamp>=clearedAt)select(e.code==='KeyK'&&!pending);
+  }
+ }
+ const clear=()=>{clearedAt=performance.now();select(false)};
+ const hide=()=>{if(document.hidden)clear()};
+ if(!exporting){
+  button.addEventListener('click',e=>{if(e.timeStamp>=clearedAt)select(!pending)});
+  window.addEventListener('keydown',keys,true);
+  window.addEventListener('blur',clear);
+  document.addEventListener('visibilitychange',hide);
+ }else button.hidden=true;
+ return {
+  openedAt:0,
+  phase(f,title){stage.textContent=title;rail.style.transform='scaleX('+f+')'},
+  stop(toggle){
+   // 浏览器可能在撤下遮罩之后才派发先前的点击。按点击当时的按钮区域处理，避免点穿。
+   if(toggle&&!exporting){
+    const r=button.getBoundingClientRect();
+    const delayed=e=>{
+     if(!(e.timeStamp>0&&e.timeStamp<this.openedAt))return;
+     e.stopImmediatePropagation();
+     if(e.type==='click'&&e.timeStamp>=clearedAt&&!document.hidden&&
+       e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)toggle();
+    };
+    const events=['pointerdown','click'];
+    for(const type of events)window.addEventListener(type,delayed,true);
+    setTimeout(()=>{for(const type of events)window.removeEventListener(type,delayed,true)},2000);
+   }
+   this.openedAt=performance.now();
+   window.removeEventListener('keydown',keys,true);
+   window.removeEventListener('blur',clear);
+   document.removeEventListener('visibilitychange',hide);
+   return pending&&!document.hidden;
+  }
+ };
+})();
+</script></main>
+<script type="application/json" id="files">{
+  "assets": [
+    {
+      "id": 1,
+      "path": "assets/rapier-49d101a04c.bin",
+      "mime": "",
+      "size": 625528,
+      "sha256": "49d101a04cd7ca31aeea7efe2e11531e41c1dfac4488a206261fda6cab57d983"
+    },
+    {
+      "id": 2,
+      "path": "assets/panorama-250118b60c.jpg",
+      "mime": "image/jpeg",
+      "size": 1577466,
+      "sha256": "250118b60cc0b9604f9558050ee0cd069ea8b1457e5761775ba7ed7580bc8018"
+    },
+    {
+      "id": 3,
+      "path": "assets/alpine-1-ce387821b6.jpg",
+      "mime": "image/jpeg",
+      "size": 395756,
+      "sha256": "ce387821b6c5ae93426453806c59dcc04bdf1e01f14c060523d749d69923b67d"
+    },
+    {
+      "id": 4,
+      "path": "assets/alpine-2-58f1fb1f16.jpg",
+      "mime": "image/jpeg",
+      "size": 311319,
+      "sha256": "58f1fb1f16aef987719dfb198e6ed10d0f42a5314fe5a265c469b3871a486e72"
+    },
+    {
+      "id": 5,
+      "path": "assets/alpine-3-a727ede6cd.jpg",
+      "mime": "image/jpeg",
+      "size": 287737,
+      "sha256": "a727ede6cd68f02613628ce9d718bd7795508c05620da8a907983ac9ba3c6d81"
+    },
+    {
+      "id": 47,
+      "path": "assets/piste-2c73c446eb.bin",
+      "mime": "",
+      "size": 204096,
+      "sha256": "2c73c446ebdab94d6a69573f2988471e0a7893c1519ec05f14e9e74580837de4"
+    },
+    {
+      "id": 48,
+      "path": "assets/piste-aerial-f4d765c514.webp",
+      "mime": "image/webp",
+      "size": 816274,
+      "sha256": "f4d765c5142a101f577419635d0fe94b0a61fa845db0d284077e6dbb9eb8fa03"
+    },
+    {
+      "id": 49,
+      "path": "assets/props-b4675d59ad.bin",
+      "mime": "",
+      "size": 593706,
+      "sha256": "b4675d59ad737dc9309a04124e8f0053b7e088f7b466e8ef7557f965ac274de0"
+    },
+    {
+      "id": 50,
+      "path": "assets/props-color-4aea8b4d98.jpg",
+      "mime": "image/jpeg",
+      "size": 791823,
+      "sha256": "4aea8b4d98447c8799bb27a4748b8d1528e4a0a30f6520e81191c8d4432e11f9"
+    },
+    {
+      "id": 51,
+      "path": "assets/props-normal-2f4fe00636.jpg",
+      "mime": "image/jpeg",
+      "size": 518059,
+      "sha256": "2f4fe00636c766acf59702040bd31bd1f32425e6c988a59f4587ce15ebce398e"
+    },
+    {
+      "id": 52,
+      "path": "assets/valley-341fb39fa5.bin",
+      "mime": "",
+      "size": 865182,
+      "sha256": "341fb39fa523d5cc858cc227dbf2233354a942264308d1ade220ff661d330bca"
+    },
+    {
+      "id": 53,
+      "path": "assets/valley-aerial-d6b8dc46c2.webp",
+      "mime": "image/webp",
+      "size": 4135984,
+      "sha256": "d6b8dc46c216055c7b6e173edc1a187a7a62cf231b626c70de40e558ce4991fd"
+    },
+    {
+      "id": 54,
+      "path": "assets/district-fca98a58d2.bin",
+      "mime": "",
+      "size": 3772898,
+      "sha256": "fca98a58d2d764b68d33d39853140cf254d5423579938db682a66886c3df6146"
+    },
+    {
+      "id": 55,
+      "path": "assets/boundary-plaster-c15d9fc030.jpg",
+      "mime": "image/jpeg",
+      "size": 12863,
+      "sha256": "c15d9fc03068e748c29dff9e79bedf806e85028646b33369e37c32ee869f4ef6"
+    },
+    {
+      "id": 56,
+      "path": "assets/tower-1aa22febf6.jpg",
+      "mime": "image/jpeg",
+      "size": 876782,
+      "sha256": "1aa22febf63d315270382075953b78cea8591e547751dd742e02fa0fe1514723"
+    },
+    {
+      "id": 57,
+      "path": "assets/coping-cbab4b03ff.jpg",
+      "mime": "image/jpeg",
+      "size": 20790,
+      "sha256": "cbab4b03ff52798354904c1bea151f2e190a2b66bfa28475bdd0c4b1b7ff1327"
+    },
+    {
+      "id": 58,
+      "path": "assets/timber-5a9fc30cfb.jpg",
+      "mime": "image/jpeg",
+      "size": 36777,
+      "sha256": "5a9fc30cfbab0006ffe78e8927beca3333a4056b61a77873215ff5f5b43c1f20"
+    },
+    {
+      "id": 59,
+      "path": "assets/warm-wood-d367602dca.jpg",
+      "mime": "image/jpeg",
+      "size": 33022,
+      "sha256": "d367602dca782b13f573e17780188453ae20dea2b929531ac886ea3b1ff4437f"
+    },
+    {
+      "id": 60,
+      "path": "assets/shingles-121eb6315f.jpg",
+      "mime": "image/jpeg",
+      "size": 105614,
+      "sha256": "121eb6315f2bc11cd567208b0204e15a1ae6106ff684bef534cbe42f39e03df4"
+    },
+    {
+      "id": 61,
+      "path": "assets/fine-shingles-27f4fd1ce8.jpg",
+      "mime": "image/jpeg",
+      "size": 172432,
+      "sha256": "27f4fd1ce8c2d76d8331b91903326a1ce3e5e71928249ce975989335a56c5bdb"
+    },
+    {
+      "id": 62,
+      "path": "assets/nave-570f7f7c27.jpg",
+      "mime": "image/jpeg",
+      "size": 523284,
+      "sha256": "570f7f7c273c9d75177127f3ad6f5b138edad078f36e2d31b8aaee7dff6c2749"
+    },
+    {
+      "id": 63,
+      "path": "assets/plaster-f8480c6695.jpg",
+      "mime": "image/jpeg",
+      "size": 11460,
+      "sha256": "f8480c6695ded4717209a80eb3aa551877619586c3cacba913456d6998fa75dc"
+    },
+    {
+      "id": 64,
+      "path": "assets/stone-ab961474c4.jpg",
+      "mime": "image/jpeg",
+      "size": 57239,
+      "sha256": "ab961474c459d90ec77af1f704ea60f540b541964004d64daec6bde4500f6d7e"
+    },
+    {
+      "id": 65,
+      "path": "assets/houses-2660c9acbf.jpg",
+      "mime": "image/jpeg",
+      "size": 1468840,
+      "sha256": "2660c9acbfc865f7e9ea092ae584830361e4c8d5845f6abbe1cb4c1f61108338"
+    },
+    {
+      "id": 66,
+      "path": "assets/roofs-de263e74bd.jpg",
+      "mime": "image/jpeg",
+      "size": 237942,
+      "sha256": "de263e74bdd172c5a7749639f9970902d440410d3c55f2765574f44c95839393"
+    },
+    {
+      "id": 67,
+      "path": "assets/fittings-289fbbcff7.jpg",
+      "mime": "image/jpeg",
+      "size": 693803,
+      "sha256": "289fbbcff71df82d6ed755d79090b3a593d95024b122f4bea9cb8ee23efd447b"
+    },
+    {
+      "id": 68,
+      "path": "assets/spruce-color-5fdbba172e.webp",
+      "mime": "image/webp",
+      "size": 1634422,
+      "sha256": "5fdbba172e85e9c82a2d830ae4004722805e011ce4e3ae0addbb9d2b410b2f30"
+    },
+    {
+      "id": 69,
+      "path": "assets/spruce-normal-aa91f6c6ea.webp",
+      "mime": "image/webp",
+      "size": 574296,
+      "sha256": "aa91f6c6ea89af070236984e203916d4d9a91314dc20590dacb4362c592ecdbc"
+    },
+    {
+      "id": 70,
+      "path": "assets/stone-wall-15fb31a178.jpg",
+      "mime": "image/jpeg",
+      "size": 259947,
+      "sha256": "15fb31a178401eda2a2b86da539fa39021a08c7a43e902af785f99e18cba6311"
+    },
+    {
+      "id": 71,
+      "path": "assets/stone-normal-7223aa10c7.jpg",
+      "mime": "image/jpeg",
+      "size": 355904,
+      "sha256": "7223aa10c71d38f313b63da8493a889208b020824ca691da5066c6c86125cc51"
+    },
+    {
+      "id": 72,
+      "path": "assets/boards-94833feda4.jpg",
+      "mime": "image/jpeg",
+      "size": 226049,
+      "sha256": "94833feda44e025a9139f7b5723ea84e4f0258d3b54939a79e1013c133085e29"
+    },
+    {
+      "id": 73,
+      "path": "assets/boards-normal-8d38f02f12.jpg",
+      "mime": "image/jpeg",
+      "size": 223250,
+      "sha256": "8d38f02f121c0e58eaedc19cd668faea21381ae3ff4d5332cd90de75e6683393"
+    },
+    {
+      "id": 74,
+      "path": "assets/stucco-0d4eb2248b.jpg",
+      "mime": "image/jpeg",
+      "size": 631540,
+      "sha256": "0d4eb2248bbef9637e6a9e6a636e93e3d533f5c434103eaa35f023f51444b81f"
+    },
+    {
+      "id": 75,
+      "path": "assets/stucco-normal-cac1933d0f.jpg",
+      "mime": "image/jpeg",
+      "size": 833585,
+      "sha256": "cac1933d0f981325eb8035c9d0df6a056de6fd4e60cc1a52eff42c47fedd6463"
+    },
+    {
+      "id": 76,
+      "path": "assets/oak-460dd08d24.jpg",
+      "mime": "image/jpeg",
+      "size": 215573,
+      "sha256": "460dd08d240f4a1f02982415048c3c5c200f385db212da18dc7e2df68bf4d0be"
+    },
+    {
+      "id": 77,
+      "path": "assets/cap-523a4e69c9.jpg",
+      "mime": "image/jpeg",
+      "size": 325497,
+      "sha256": "523a4e69c90b96d787dd69b897f29a2b3761a017024405c60aa630d1e8e9009a"
+    },
+    {
+      "id": 78,
+      "path": "assets/cap-normal-9495ec6806.jpg",
+      "mime": "image/jpeg",
+      "size": 1081858,
+      "sha256": "9495ec680616b8340e2cbecbd151bff84c690cfad4209e90cc98d2d0ba81f810"
+    },
+    {
+      "id": 79,
+      "path": "assets/rail-wood-e763f1257a.jpg",
+      "mime": "image/jpeg",
+      "size": 2385451,
+      "sha256": "e763f1257acdfdbb31764c9ec9d480fd4efa5cc008f8b63d73a916d53d938942"
+    },
+    {
+      "id": 80,
+      "path": "assets/pine-snow-8f646c3c00.bin",
+      "mime": "",
+      "size": 517588,
+      "sha256": "8f646c3c009963d8a7654e6b6bbd2e42b07fc044b5a427d4b9322d988d994867"
+    },
+    {
+      "id": 81,
+      "path": "assets/spruce-66fe11a392.bin",
+      "mime": "",
+      "size": 3235816,
+      "sha256": "66fe11a392daa4c9b14ea47e2171a2628f8ce51f325c95f13d5dd73a6c131159"
+    },
+    {
+      "id": 82,
+      "path": "assets/pine-7d6261a60e.bin",
+      "mime": "",
+      "size": 2206270,
+      "sha256": "7d6261a60e09795717a1d2e6c0b96e138bd79dbcb0c454877017ddf8cd23648d"
+    },
+    {
+      "id": 83,
+      "path": "assets/fence-6bc92e398b.bin",
+      "mime": "",
+      "size": 3254101,
+      "sha256": "6bc92e398b5783045b572c387e1c59ddce3f34ed4a76fd847149cf619a24bb8f"
+    },
+    {
+      "id": 84,
+      "path": "assets/snow-desktop-a0c1747650.bin",
+      "mime": "",
+      "size": 2695226,
+      "sha256": "a0c17476500647212b09ee6f66a287e73629df70e0e09bca27004436dbd8da20"
+    },
+    {
+      "id": 85,
+      "path": "assets/snow-wall-706efaf638.bin",
+      "mime": "",
+      "size": 296645,
+      "sha256": "706efaf638c8e7fd2191290be6d94f6ad10b64adbf482d2a0a7982c698dc1bdb"
+    },
+    {
+      "id": 86,
+      "path": "assets/snow-river-ff0b34e1d9.bin",
+      "mime": "",
+      "size": 430625,
+      "sha256": "ff0b34e1d9f8d64da30f8471739fa6075a602b9d4597bbbcc008af1ccfb85cbc"
+    },
+    {
+      "id": 87,
+      "path": "assets/snow-road-77d94849dc.bin",
+      "mime": "",
+      "size": 202283,
+      "sha256": "77d94849dc848b90a68d821712582c81d7bed7adecc4c11e6ba17436e1de6d9d"
+    },
+    {
+      "id": 88,
+      "path": "assets/snow-path-6bf1b86878.bin",
+      "mime": "",
+      "size": 305355,
+      "sha256": "6bf1b8687819b25b55085e6e9465bc4fb7abe0a080a188879b0fe831f6b9ae84"
+    },
+    {
+      "id": 89,
+      "path": "assets/snow-road-bridge-baceeb290c.bin",
+      "mime": "",
+      "size": 15493,
+      "sha256": "baceeb290c7e7006b184f5bc0e62dde6a4e47058ed63c5e4854cdba56c32ce7e"
+    },
+    {
+      "id": 90,
+      "path": "assets/snow-footbridge-0ec3592589.bin",
+      "mime": "",
+      "size": 16381,
+      "sha256": "0ec3592589f8c449f4c9da4c22bc2afc74ecbdbcefdd2961be7674caea8ae4e4"
+    },
+    {
+      "id": 91,
+      "path": "assets/snow-touch-f8188db631.bin",
+      "mime": "",
+      "size": 1441830,
+      "sha256": "f8188db63177ade8c8cfc8835d368417ca677ad16eeab35fc322456bf84b55c5"
+    }
+  ],
+  "scripts": [
+    {
+      "path": "src/physics.js?v=46856654d17e",
+      "integrity": "sha256-RoVmVNF+pmobhcphfOlOmGsD1nRHFpPnHEy+9AR0f6U="
+    },
+    {
+      "path": "src/three.min.js?v=f8bc213e9e9c",
+      "integrity": "sha256-+LwhPp6cfodXh4ulmJ9IrpkAGV6RP7bMrj91SRIvEUs="
+    },
+    {
+      "path": "src/forest.js?v=0f8450b5ffa4",
+      "integrity": "sha256-D4RQtf+ks7+1OF0m/hLrZzv0mrzWe44F3OqiV5W1gNk="
+    },
+    {
+      "path": "src/audio.js?v=e7c9db32c2f3",
+      "integrity": "sha256-58nbMsLzMOLPGEyNd9vMXX6QcQP07zwK6Q9TFM5WkOY="
+    },
+    {
+      "path": "src/terrain.js?v=defcb147fa66",
+      "integrity": "sha256-3vyxR/pmFl/63OuhjLIhPIs2KqTSMspGfFjkWlrlifk="
+    },
+    {
+      "path": "src/engine.js?v=22da432012dc",
+      "integrity": "sha256-ItpDIBLcfPpw8UEiLWbazVJfWfQ1SsWKRREarjOfQQ8="
+    },
+    {
+      "path": "src/landscape.js?v=d748b3040a4c",
+      "integrity": "sha256-10izBApMcOYOoIxCnoayu2Z0wG6vKXHKn3x8FfWRY80="
+    },
+    {
+      "path": "src/ski.js?v=fdcb28090106",
+      "integrity": "sha256-/csoCQEGtbVZPUYFzOYhlYsMzUASvArjR9R3YThIyw8="
+    },
+    {
+      "path": "src/village.js?v=a637186b28e6",
+      "integrity": "sha256-pjcYayjmPtNNNoUWwbtZwhuzWR9LIVHhxSLeo+MdFGo="
+    },
+    {
+      "path": "src/film.js?v=008d2a22a9c3",
+      "integrity": "sha256-AI0qIqnDahJPsNw3yhSZU5f8EOwz94H8upWZo1taWnU="
+    },
+    {
+      "path": "src/controls.js?v=d0b5c21e0352",
+      "integrity": "sha256-0LXCHgNSacEKrlVWn4lN1oUxyGmYPwrI96paCjIM1M8="
+    },
+    {
+      "path": "src/start.js?v=a7688ed2925c",
+      "integrity": "sha256-p2iO0pJc7chNowuNju0kOx8c84Nh0ZAhMA7pdWdKt0s="
+    }
+  ]
+}</script>
+<script src="src/loader.js?v=05f5333b5f7c" onerror="document.querySelector('#wait .stage').textContent='网络连接失败，请刷新重试'"></script>
+</body></html>
