@@ -484,7 +484,7 @@ async function roadSurface(){
  const P=new Float32Array(3*n),lane=new Float32Array(3*n);
  const ground=new Float32Array(n),far=new Uint8Array(n),Y=unpack.take(touch?'touch':'desktop',W,H);
  for(let j=0;j<H;j++){
-  if(j&&j%(Y?256:24)===0)await yieldScene();
+  if(j&&(j%(Y?256:24)===0||((j&7)===0&&sceneNeedsBreak())))await yieldScene();
   const z=Z[j],mid=roadX(z),w=roadWidth(z),fade=sm(-8,-2,-z)*(1-sm(157,163,-z));
   for(let i=0,k=j*W;i<W;i++,k++){
    const x=X[i];
@@ -495,6 +495,11 @@ async function roadSurface(){
    if(!valleyInside(tx,tz,-2))ground[k]=1-sm(.8,4.2,abs(P[3*k+1]-valleyGround(tx,tz)));
    far[k]=hypot(tx-valley.cx,tz-valley.cz)>valley.RI+5;
   }
+ }
+ if(!Y){
+  const data=new Float32Array(n);
+  for(let k=0;k<n;k++)data[k]=P[3*k+1];
+  unpack.remember(touch?'touch':'desktop',data);
  }
  const idx=new Uint32Array((W-1)*(H-1)*6);
  let used=0;
@@ -573,9 +578,14 @@ async function populateRoad(){
  }
  for(const f of routeTrees)if(!f.near&&abs(f.x-roadX(f.z))<9.6&&!roadObjects.some(o=>abs(o.x-f.x)<.01&&abs(o.z-f.z)<.01))roadObjects.push({x:f.x,z:f.z,r:.3});
  plantPiste(wayside,routeTrees,lots);villageHouses.userData.felled=thinForLech(routeTrees,roadObjects);fringe(routeTrees);for(let i=routeTrees.length;i--;){const t=routeTrees[i];if(abs(t.x)>94&&valleyBlocked(t.x,t.z)||strayTree(t.x,t.z))routeTrees.splice(i,1)}
- const grove=buildVillageTrees(scene,routeTrees.filter(a=>!a.near&&!a.pine));plantSpruces();
+ if(sceneNeedsBreak())await yieldScene();
+ const grove=buildVillageTrees(scene,routeTrees.filter(a=>!a.near&&!a.pine));
+ if(sceneNeedsBreak())await yieldScene();
+ plantSpruces();
  grove.name='Lech • wooded descent';
+ if(sceneNeedsBreak())await yieldScene();
  installConifers(wood);
+ if(sceneNeedsBreak())await yieldScene();
  snowBarrier();
  await yieldScene();
  bakeLane();
@@ -767,7 +777,7 @@ async function prepareReflection(){
  let start=performance.now();
  for(const t of images){
   renderer.initTexture(t);
-  if(performance.now()-start>28){await yieldScene();start=performance.now()}
+  if(sceneNeedsBreak()||performance.now()-start>28){await yieldScene();start=performance.now()}
  }
  return first;
 }
@@ -1042,13 +1052,14 @@ const pisteIn=(x,z,m=0)=>{const q=hillIn(x,z)&&pisteNear(x,z,40);return !!q&&q.u
 const flyTop=(x,z)=>{if(!hillIn(x,z))return 80;const g=hill,w=g.ceilW,h=g.ceil.length/w,a=clamp((x-g.x)/16,0,w-1.001),b=clamp((z-g.z)/16,0,h-1.001),i=floor(a),j=floor(b),s=a-i,t=b-j,k=j*w+i,d=g.ceil;return max(80,((d[k]*(1-s)+d[k+1]*s)*(1-t)+(d[k+w]*(1-s)+d[k+w+1]*s)*t)*.1+70)};
 // ---- 山坡网格：128 m 一块，近处 2 m 一格，远处 4、8、16 m；块间用裙边盖缝。镇子周围 318 m 以内仍是原来的细网格 ----
 const hillCell=k=>{const g=hill;return (x,z)=>x>g.x+k&&x<g.x1-k&&z>g.z+k&&z<g.z1-k};
-function buildHill(){
+async function buildHill(){
  const g=hill,N=64,V1=N+1,Q=V1*V1,rim=valley.RI-2,H=(i,j)=>g.h[clamp(j,0,g.n-1)*g.w+clamp(i,0,g.w-1)]*.0125,group=new T.Group();group.name='真实山谷 雪场';
  const weave=(st,ok)=>{const I=[];
   for(let j=0;j<N;j+=st)for(let i=0;i<N;i+=st){if(ok&&!ok(i,j,st))continue;const a=j*V1+i,b=a+st,c=a+st*V1,d=c+st;I.push(a,c,b,b,c,d)}
   for(let e=0;e<4;e++)for(let i=0;i<N;i+=st){if(ok&&!(e<2?ok(i,e?N-st:0,st):ok(e===3?N-st:0,i,st)))continue;const v=q=>e===0?q:e===1?N*V1+q:e===2?q*V1:q*V1+N,a=v(i),b=v(i+st),c=Q+e*V1+i,d=c+st;I.push(a,b,c,b,d,c,a,c,b,b,c,d)}
   return new T.BufferAttribute(new Uint16Array(I),1)},shared=[2,4,8].map(v=>0),steps=[1,2,4,8].slice(touch?1:0),whole=steps.map(s=>weave(s));
  for(let cj=0;cj*N<g.n-1;cj++)for(let ci=0;ci*N<g.w-1;ci++){
+  if(sceneNeedsBreak())await yieldScene();
   const P=new Float32Array(3*(Q+4*V1)),M=new Float32Array(P.length),far=[];let lo=1e9,hi=-1e9,inside=0;
   const at=(i,j)=>{const x=min(g.x1,g.x+(ci*N+i)*g.s),z=min(g.z1,g.z+(cj*N+j)*g.s);return [x,z]};
   for(let j=0;j<V1;j++)for(let i=0;i<V1;i++){const k=j*V1+i,[x,z]=at(i,j),a=ci*N+i,b=cj*N+j,y=H(a,b),nx=(H(a-1,b)-H(a+1,b))/(2*g.s),nz=(H(a,b-1)-H(a,b+1))/(2*g.s),l=1/hypot(nx,1,nz);P.set([x,y,z],3*k);M.set([nx*l,l,nz*l],3*k);lo=min(lo,y);hi=max(hi,y);if(hypot(x-valley.cx,z-valley.cz)<rim)inside++}
@@ -1149,7 +1160,9 @@ async function hillPhysics(D,place,box,grow){
   if(i&&i%128===0)await yieldScene();
   for(let j=0;j<=nz;j++)H[i*(nz+1)+j]=bedAt(g.x+i*q,g.z+j*q);
  }
- s.slope=place(D.heightfield(nz,nx,H,{x:nx*q,y:1,z:nz*q},RAPIER.HeightFieldFlags.FIX_INTERNAL_EDGES),(g.x+g.x1)/2,0,(g.z+g.z1)/2);s.ground=new Set([s.field.handle,s.slope.handle]);fineGround(D,place);      // 哪些碰撞体算地面
+ s.slope=place(D.heightfield(nz,nx,H,{x:nx*q,y:1,z:nz*q},RAPIER.HeightFieldFlags.FIX_INTERNAL_EDGES),(g.x+g.x1)/2,0,(g.z+g.z1)/2);s.ground=new Set([s.field.handle,s.slope.handle]);
+ if(sceneNeedsBreak())await yieldScene();
+ await fineGround(D,place);      // 哪些碰撞体算地面
  const wall=(x0,z0,x1,z1,low=0,thick=1)=>{const y=low?heightAt((x0+x1)/2,(z0+z1)/2):240;box((x0+x1)/2,y,(z0+z1)/2,thick,low?2*low:900,hypot(x1-x0,z1-z0)+thick,atan2(x1-x0,z1-z0))};
  // 村界：东北角到河边、东侧河岸一段打开，与雪场相通；其余照旧
  wall(-92.5,-224,-92.5,76);wall(-100,68.5,100,68.5);wall(92.5,-82,92.5,76);wall(-100,-215.5,-61,-215.5);wall(-61,-215.5,70,-215.5,14);
@@ -1248,7 +1261,9 @@ async function hillProps(){
  for(const [name,[P,N,K,I],mat] of [['雪场设施',hard,new T.MeshLambertMaterial({vertexColors:true,side:T.DoubleSide})],['雪场积雪',soft,snow]]){
   const g=new T.BufferGeometry();for(const [n,a] of [['position',P],['normal',N],['color',K]])g.setAttribute(n,new T.BufferAttribute(new Float32Array(a),3));g.setIndex(mat===snow?windRight(P,N,I):I);
   const m=new T.Mesh(g,mat);m.name=name;m.castShadow=mat!==snow;m.receiveShadow=true;m.frustumCulled=false;scene.add(m)}
- riverBanks();await yieldScene();laneSheets();await yieldScene();snowSkirts();riverWater()
+ await yieldScene();await riverBanks();
+ await yieldScene();await laneSheets();
+ await yieldScene();snowSkirts();riverWater()
 }
 // ===== 村景：河面与河岸、两座桥头、从桥尾到钟楼广场的雪径、停车处和村里的零碎。全部补建；凹凸统一写在 heightAt 里，画面与碰撞一致 =====
 const life={hulls:[],marks:new Map(),groups:[]};
@@ -1330,10 +1345,30 @@ function lifeShape(x,z,h){
 const approach=(x,z,h)=>{for(const o of bridges){if(!o.pts)continue;const dx=x-o.a[0],dz=z-o.a[1],d=dx*o.tx+dz*o.tz,q=abs(dz*o.tx-dx*o.tz),e=d<o.L/2?-d:d-o.L,over=max(q-o.half-.3,e);if(over<2)h=min(h,o.y(clamp(d,0,o.L))-.03+.6*max(0,over));if(e<-.8||e>5||q>o.half+2)continue;h=mix(h,o.y(d<o.L/2?0:o.L)-.03,sm(-.8,-.15,e)*(1-sm(1.4,4.8,e))*(1-sm(o.half-.1,o.half+1.8,q)))}return h};
 function heightAt(x,z){const h=groundAt(x,z);return life.ready?lifeShape(x,z,h):h}
 // ---- 细雪面：沿河 ±26 m 一条细网格，替下界外 3.5 m 一格的粗网格 ----
-function snowSheet(P,cols,name,ground=2){
- const n=P.length/3,rows=n/cols,cache=unpack.take(name,cols*3,rows),N=cache||new Float32Array(3*n),I=[],e=.22;if(!cache)for(let i=0;i<n;i++){const x=P[3*i],z=P[3*i+2],a=(heightAt(x-e,z)-heightAt(x+e,z))/(2*e),b=(heightAt(x,z-e)-heightAt(x,z+e))/(2*e),l=1/hypot(a,1,b);N.set([a*l,l,b*l],3*i)}
- for(let j=1;j<rows;j++)for(let i=1;i<cols;i++){const d=j*cols+i;I.push(d-cols-1,d-cols,d-1,d-cols,d,d-1)}
- const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(new Float32Array(P),3));g.setAttribute('normal',new T.BufferAttribute(N,3));g.setAttribute('ground',new T.BufferAttribute(new Float32Array(n).fill(ground),1));g.setIndex(I);
+async function snowSheet(P,cols,name,ground=2){
+ const n=P.length/3,rows=n/cols,cache=unpack.take(name,cols*3,rows),e=.22;
+ const N=cache||new Float32Array(3*n);
+ if(!cache)for(let i=0;i<n;i++){
+  if((i&511)===0&&sceneNeedsBreak())await yieldScene();
+  const x=P[3*i],z=P[3*i+2];
+  const a=(heightAt(x-e,z)-heightAt(x+e,z))/(2*e);
+  const b=(heightAt(x,z-e)-heightAt(x,z+e))/(2*e),l=1/hypot(a,1,b);
+  N[3*i]=a*l;N[3*i+1]=l;N[3*i+2]=b*l;
+ }
+ if(!cache)unpack.remember(name,N);
+ const Indices=n>65535?Uint32Array:Uint16Array;
+ const I=new Indices((rows-1)*(cols-1)*6);
+ let at=0;
+ for(let j=1;j<rows;j++)for(let i=1;i<cols;i++){
+  const d=j*cols+i;
+  I[at++]=d-cols-1;I[at++]=d-cols;I[at++]=d-1;
+  I[at++]=d-cols;I[at++]=d;I[at++]=d-1;
+ }
+ const g=new T.BufferGeometry();
+ g.setAttribute('position',new T.BufferAttribute(new Float32Array(P),3));
+ g.setAttribute('normal',new T.BufferAttribute(N,3));
+ g.setAttribute('ground',new T.BufferAttribute(new Float32Array(n).fill(ground),1));
+ g.setIndex(new T.BufferAttribute(I,1));
  const m=new T.Mesh(g,terrain.material);m.name=name;m.receiveShadow=true;g.computeBoundingSphere();scene.add(m);return m
 }
 // 桥上踩实的雪：与雪地同一种材质，两侧圆边，两端压到桥头雪面底下，看不出接缝
@@ -1350,8 +1385,22 @@ function deckSnow(o){
 // 粗网格（terrain）在任意点的插值：高度、法线和着色用的属性
 function groundGrid(){
  const g=terrain.geometry,p=g.attributes.position,W=g.parameters.widthSegments+1,H=g.parameters.heightSegments+1,X=Array.from({length:W},(_,i)=>p.getX(i)),Z=Array.from({length:H},(_,j)=>p.getZ(j*W)),seek=(a,v)=>{let l=0,h=a.length-1;while(h-l>1){const m=(l+h)>>1;a[m]<=v?l=m:h=m}return l};
- const get=(x,z,A=p,c=1)=>{const i=seek(X,x),j=seek(Z,z),s=(x-X[i])/(X[i+1]-X[i]),t=(z-Z[j])/(Z[j+1]-Z[j]),k=j*W+i,v=q=>A.array[q*A.itemSize+c],a=v(k),b=v(k+W),e=v(k+W+1),d=v(k+1);return s+t<1?a+(d-a)*s+(b-a)*t:e+(b-e)*(1-s)+(d-e)*(1-t)};
- get.cell=(x,z)=>{const i=seek(X,x),j=seek(Z,z);return max(X[i+1]-X[i],Z[j+1]-Z[j])};return get
+ // Lane direction, shelter, normals and blend weights are sampled at
+ // the same point. Reuse only its cell, never the interpolated attribute.
+ let prevX,prevZ,i,j,s,t,k;
+ const locate=(x,z)=>{
+  if(x===prevX&&z===prevZ)return;
+  prevX=x;prevZ=z;
+  i=seek(X,x);j=seek(Z,z);k=j*W+i;
+  s=(x-X[i])/(X[i+1]-X[i]);t=(z-Z[j])/(Z[j+1]-Z[j]);
+ };
+ const get=(x,z,A=p,c=1)=>{
+  locate(x,z);
+  const v=q=>A.array[q*A.itemSize+c],a=v(k),b=v(k+W),e=v(k+W+1),d=v(k+1);
+  return s+t<1?a+(d-a)*s+(b-a)*t:e+(b-e)*(1-s)+(d-e)*(1-t);
+ };
+ get.cell=(x,z)=>{locate(x,z);return max(X[i+1]-X[i],Z[j+1]-Z[j])};
+ return get
 }
 // 沿雪径的细雪面，从桥头一直铺到村口。坡上路边是切出来的雪坎，半米里能差几十厘米：路边 0.7 m 内每 7–8 cm 一列，列跟着路边走，其余放宽；原来 22 cm 一列、固定位置，折线比真实的坎高出或低下好几厘米。
 // 原来桥头进来 8–24 m 那一段没有铺（底下是 3.5 m 宽的粗格子），这次一并补上。靠雪坡的两个桥头没有雪径，也各铺 8 m
@@ -1363,24 +1412,36 @@ function laneRow(L,s){
 const laneTrack=(L,x,z)=>{if(!L.o){const q=trackAt(L,x,z);if(q&&q.s<1e-6){const a=x-L.X[0],b=z-L.Z[0],t=a*L.TX[0]+b*L.TZ[0];if(t<0){q.s=t;q.u=b*L.TX[0]-a*L.TZ[0]}}return q}const o=L.o,a=x-o.a[0],b=z-o.a[1];return {s:a*o.tx+b*o.tz-o.L-.3,u:b*o.tx-a*o.tz}};
 // 离最近一段铺了细雪面的雪径中线多远（桥头也算）；没有就是 9。tail：离铺面尽头不到这么远的不算
 const laneGap=(x,z,tail=0)=>{let m=9;for(const {L,s0,s1} of life.spans||[]){const q=laneTrack(L,x,z);if(q&&q.s>=s0+tail&&q.s<=s1-tail)m=min(m,abs(q.u))}return m};
-function laneSheets(){
+async function laneSheets(){
  const heads=bridges.map(o=>Object.assign(denseLine([.3,4,8.3].map(d=>o.at(o.L+d)),.5),{name:'桥头 '+o.name,o})),all=[...lanes,...heads];
  const coarse=life.coarse=groundGrid(),A=terrain.geometry.attributes,p=A.position,C=57,bank=life.bank.geometry,kp=bank.attributes.position.array,kn=bank.attributes.normal.array,ki=bank.index.array,bins=new Map(),by=(x,z)=>x*4096+z;
  // 铺到步道实际终点。原先在 x=13 截止，靠广场一段的雪坎会被触屏粗网格跨过。
  life.spans=all.map(L=>({L,s0:-1.2,s1:L.len}));
  const close=(x,z)=>all.some(L=>{for(let i=0;i<L.n;i+=4)if((L.X[i]-x)**2+(L.Z[i]-z)**2<60)return true;return false});
- for(let t=0;t<ki.length;t+=3){const q=[3*ki[t],3*ki[t+1],3*ki[t+2]];if(!close(kp[q[0]],kp[q[0]+2]))continue;const X=q.map(k=>kp[k]),Z=q.map(k=>kp[k+2]);for(let a=floor(min(...X));a<=floor(max(...X));a++)for(let b=floor(min(...Z));b<=floor(max(...Z));b++){const k=by(a,b);bins.has(k)||bins.set(k,[]);bins.get(k).push(q)}}
+ // Every interior vertex leads two different triangles. Test the lane once.
+ const nearLane=new Uint8Array(kp.length/3);
+ for(let t=0;t<ki.length;t+=3){
+  if((t&4095)===0&&sceneNeedsBreak())await yieldScene();
+  const v=ki[t];
+  if(!nearLane[v])nearLane[v]=close(kp[3*v],kp[3*v+2])?1:2;
+  if(nearLane[v]!==1)continue;
+  const q=[3*v,3*ki[t+1],3*ki[t+2]];const X=q.map(k=>kp[k]),Z=q.map(k=>kp[k+2]);for(let a=floor(min(...X));a<=floor(max(...X));a++)for(let b=floor(min(...Z));b<=floor(max(...Z));b++){const k=by(a,b);bins.has(k)||bins.set(k,[]);bins.get(k).push(q)}}
  // 河边细网格在任意点的高度与法线
  const bankAt=(x,z)=>{for(const [a,b,c] of bins.get(by(floor(x),floor(z)))||[]){const d=(kp[b+2]-kp[c+2])*(kp[a]-kp[c])+(kp[c]-kp[b])*(kp[a+2]-kp[c+2]),u=((kp[b+2]-kp[c+2])*(x-kp[c])+(kp[c]-kp[b])*(z-kp[c+2]))/d,v=((kp[c+2]-kp[a+2])*(x-kp[c])+(kp[a]-kp[c])*(z-kp[c+2]))/d,w=1-u-v;if(u>-1e-4&&v>-1e-4&&w>-1e-4)return [kp[a+1]*u+kp[b+1]*v+kp[c+1]*w,...[0,1,2].map(e=>kn[a+e]*u+kn[b+e]*v+kn[c+e]*w)]}return null};
  const under=(x,z)=>(riverGap(x,z)<25.5&&bankAt(x,z))||[coarse(x,z),...[0,1,2].map(c=>coarse(x,z,A.normal,c))];
  for(const {L,s1} of life.spans){
   // 桥头一端多铺 1.2 m，压在桥面雪底下；急弯外侧行距会被拉开，行加密一倍
   const S=[],lead=1.2;for(let s=-lead;s<s1-.05;s+=L.turn&&abs(s-L.S[L.turn.ia])<7?.16:.3)S.push(s);S.push(s1);
-  const P=[],E=[],off=[];for(const s of S){const [x,z,tx,tz]=along(L,s),q=1-min(sm(0,.6,s+lead),sm(0,1.2,s1-s));for(const u of laneRow(L,s)){const a=x-tz*u,b=z+tx*u,d=min(abs(u),laneGap(a,b)),e=max(q,sm(3.1,4.2,d)),y=heightAt(a,b);P.push(a,e?mix(y,under(a,b)[0]-.0015-(d>5?.05:0),e):y,b);E.push(e);off.push(abs(u)-d>.3)}}
-  const m=snowSheet(P,C,'雪径细雪面 '+L.name),G=m.geometry,N=G.attributes.normal,k=E.length,la=new Float32Array(3*k),sh=new Float32Array(2*k);
+  const P=[],E=[],off=[];
+  for(const s of S){
+   if(sceneNeedsBreak())await yieldScene();
+   const [x,z,tx,tz]=along(L,s),q=1-min(sm(0,.6,s+lead),sm(0,1.2,s1-s));for(const u of laneRow(L,s)){const a=x-tz*u,b=z+tx*u,d=min(abs(u),laneGap(a,b)),e=max(q,sm(3.1,4.2,d)),y=heightAt(a,b);P.push(a,e?mix(y,under(a,b)[0]-.0015-(d>5?.05:0),e):y,b);E.push(e);off.push(abs(u)-d>.3)}}
+  const m=await snowSheet(P,C,'雪径细雪面 '+L.name),G=m.geometry,N=G.attributes.normal,k=E.length,la=new Float32Array(3*k),sh=new Float32Array(2*k);
   // 弯道内侧、两条路交叉的地方，离别的一段更近的部分交给那一段去画：每一处都由最近的那条路按它自己的路边来分列
   {const src=G.index.array,keep=[];for(let i=0;i<src.length;i+=3)if(!(off[src[i]]&&off[src[i+1]]&&off[src[i+2]]))keep.push(src[i],src[i+1],src[i+2]);G.setIndex(keep)}
-  for(let i=0;i<k;i++){const x=P[3*i],z=P[3*i+2],f=24.2-1.4*coarse.cell(x,z);for(let c=0;c<3;c++)la[3*i+c]=coarse(x,z,A.lane,c);for(let c=0;c<2;c++)sh[2*i+c]=coarse(x,z,A.snowShelter,c);G.attributes.ground.setX(i,mix(2,coarse(x,z,A.ground,0),sm(f-2.4,f+.1,riverGap(x,z))));if(E[i]){const w=under(x,z),v=new V(...[0,1,2].map(c=>mix(N.array[3*i+c],w[c+1],E[i]))).normalize();N.setXYZ(i,v.x,v.y,v.z)}}
+  for(let i=0;i<k;i++){
+   if((i&1023)===0&&sceneNeedsBreak())await yieldScene();
+   const x=P[3*i],z=P[3*i+2],f=24.2-1.4*coarse.cell(x,z);for(let c=0;c<3;c++)la[3*i+c]=coarse(x,z,A.lane,c);for(let c=0;c<2;c++)sh[2*i+c]=coarse(x,z,A.snowShelter,c);G.attributes.ground.setX(i,mix(2,coarse(x,z,A.ground,0),sm(f-2.4,f+.1,riverGap(x,z))));if(E[i]){const w=under(x,z),v=new V(...[0,1,2].map(c=>mix(N.array[3*i+c],w[c+1],E[i]))).normalize();N.setXYZ(i,v.x,v.y,v.z)}}
   G.setAttribute('lane',new T.BufferAttribute(la,3));G.setAttribute('snowShelter',new T.BufferAttribute(sh,2))
  }
  const cut=life.cut=(x,z)=>x>-1&&x<150&&z>-254&&z<-98&&life.spans.some(({L,s1})=>{const q=laneTrack(L,x,z);return q&&abs(q.u)<4.75&&q.s>-.55&&q.s<s1-1.25});
@@ -1413,15 +1474,21 @@ function carve(geo,src,flag,name,keepIndex){
 }
 // ---- 脚底的地面 ----
 // 看到的就是踩到的：雪径、桥头和河岸的细雪面，镇子外圈 318 m 以内的 3.5 m 粗格子，碰撞都直接用画出来的那批三角形。原来那里踩的是 1 m（触屏 2 m）一格的高度网格，路边、桥头和第二条雪道快到村口的一段能差十到三十厘米
-function fineGround(D,place){
+async function fineGround(D,place){
  const s=snowBody,c=[60,-25,-170],lay=(P,I)=>{const m=place(D.trimesh(new Float32Array(P),new Uint32Array(I),RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES),...c);s.ground.add(m.handle);return m};
  const up=(p,a,b,e)=>(p[b+2]-p[a+2])*(p[e]-p[a])-(p[b]-p[a])*(p[e+2]-p[a+2]);                                       // 三角形朝上还是朝下
  {const P=[],I=[];scene.traverse(o=>{if(!o.isMesh||!o.name.includes('细雪面')||o===hill.patch?.[1])return;const p=o.geometry.attributes.position.array,ix=o.geometry.index.array,k=P.length/3;for(let i=0;i<p.length;i++)P.push(p[i]-c[i%3]);
   for(let i=0;i<ix.length;i+=3){const n=up(p,3*ix[i],3*ix[i+1],3*ix[i+2]);if(abs(n)>1e-7)n>0?I.push(k+ix[i],k+ix[i+1],k+ix[i+2]):I.push(k+ix[i],k+ix[i+2],k+ix[i+1])}});
+  if(sceneNeedsBreak())await yieldScene();
   s.fine=lay(P,I)}
+ if(sceneNeedsBreak())await yieldScene();
  {const P=[],I=[],p=terrain.geometry.attributes.position.array,ix=terrain.geometry.index.array,at=new Map(),v=k=>{let i=at.get(k);if(i===undefined){i=P.length/3;at.set(k,i);P.push(p[3*k]-c[0],p[3*k+1]-c[1],p[3*k+2]-c[2])}return i},out=k=>(p[k]>93.4||p[k+2]<-216.4)&&hillIn(p[k],p[k+2]);
-  for(let i=0;i<ix.length;i+=3){const a=3*ix[i],b=3*ix[i+1],e=3*ix[i+2];if(!(out(a)||out(b)||out(e)))continue;const n=up(p,a,b,e);if(abs(n)>1e-7)n>0?I.push(v(a/3),v(b/3),v(e/3)):I.push(v(a/3),v(e/3),v(b/3))}
+  for(let i=0;i<ix.length;i+=3){
+   if((i&65535)===0&&sceneNeedsBreak())await yieldScene();
+   const a=3*ix[i],b=3*ix[i+1],e=3*ix[i+2];if(!(out(a)||out(b)||out(e)))continue;const n=up(p,a,b,e);if(abs(n)>1e-7)n>0?I.push(v(a/3),v(b/3),v(e/3)):I.push(v(a/3),v(e/3),v(b/3))}
+  if(sceneNeedsBreak())await yieldScene();
   s.ring=lay(P,I)}
+ if(sceneNeedsBreak())await yieldScene();
 }
 // 村内的高度网格逐格取画面网格的高度；细雪面和外圈底下让 3 m，只兜底
 const villageBed=(x,z,cell)=>life.coarse(x,z)-((x>94.2||z<-217.2)&&hillIn(x,z)||x>-1&&z<-97&&laneGap(x,z,.2+1.45*cell)<4.9-1.45*cell?3:0);
@@ -1444,7 +1511,7 @@ function snowSkirts(){
  const L=[];scene.traverse(o=>{if(o.isMesh&&o.name.includes('细雪面'))L.push(...openEdges(o.geometry.attributes,o.geometry.index.array))});skirtMesh(L,'接缝雪裙',.4);
  hill.skirts=[skirtMesh(openEdges(terrain.geometry.attributes,terrain.geometry.index.array,hill.cut),'接缝雪裙 近',.4)]
 }
-function riverBanks(){
+async function riverBanks(){
  const tg=terrain.geometry,coarse=groundGrid();
  const r=life.river,R=[],P=[],U=[];
  // 先找准每一行的水边，让一列顶点正好落在雪坎脚下，坎面上再加密几列：水边是一条顺滑的线，不是按格子折出来的齿
@@ -1455,8 +1522,12 @@ function riverBanks(){
  for(let i=r.from;i<=r.end;i++)for(const h of i<r.end?[0,.5]:[0]){const f=k=>mix(r[k][i],r[k][i+1]??r[k][i],h),q={i,h,x:f('X'),z:f('Z'),tx:f('TX'),tz:f('TZ'),w:f('y')};q.s=[-1,1].map(e=>shore(q,e));R.push(q)}
  {const lap=(q,k)=>({...q,h:1,lap:1,x:q.x+q.tx*k,z:q.z+q.tz*k});R.unshift(lap(R[0],-1.5));R.push(lap(R.at(-1),1.5))}      // 两头各多铺 1.5 m，压在粗格子下面
  const easy=[0,1].map(e=>R.map((q,k)=>.5*q.s[e]+.25*(R[k-1]||q).s[e]+.25*(R[k+1]||q).s[e]));r.rim=[new Map(),new Map()];
- R.forEach((q,k)=>{const L=ladder(easy[0][k]).reverse().map(v=>-v),off=[...L,0,...ladder(easy[1][k])];if(!q.h)for(const e of [0,1])r.rim[e].set(q.i,easy[e][k]);const tail=min(q.i+q.h-r.from,r.end-q.i-q.h);for(const d of off){const a=q.x-q.tz*d,b=q.z+q.tx*d,f=seam(a,b),w=easy[+(d>0)][k],e=q.lap?1:max(sm(f-1.2,f,abs(d)),(1-sm(5.8,9,tail))*sm(w+.8,w+2.4,abs(d))),y=heightAt(a,b);P.push(a,e?mix(y,coarse(a,b)-.002-(abs(d)>26||q.lap?.08:0),e):y,b);U.push(d)}});      // 河的两头，水边以外最后几米也接回粗格子的高度
- {const m=life.bank=snowSheet(P,U.length/R.length,'河岸细雪面'),q=m.geometry.attributes.ground,nn=m.geometry.attributes.normal;for(let i=0;i<q.count;i++){const x=P[3*i],z=P[3*i+2],o=onBridge(x,z,.15),f=seam(x,z),e=sm(f-2.4,f+.1,abs(U[i]));if(e){const c=[0,1,2].map(j=>coarse(x,z,tg.attributes.normal,j)),v=new V(mix(nn.getX(i),c[0],e),mix(nn.getY(i),c[1],e),mix(nn.getZ(i),c[2],e)).normalize();nn.setXYZ(i,v.x,v.y,v.z)}if(o){const d=(x-o.a[0])*o.tx+(z-o.a[1])*o.tz;if(d>-.4&&d<o.L+.4&&o.y(clamp(d,0,o.L))-P[3*i+1]>.45)q.setX(i,2.4)}}}
+ for(const [k,q] of R.entries()){
+  if((k&7)===0&&sceneNeedsBreak())await yieldScene();
+  const L=ladder(easy[0][k]).reverse().map(v=>-v),off=[...L,0,...ladder(easy[1][k])];if(!q.h)for(const e of [0,1])r.rim[e].set(q.i,easy[e][k]);const tail=min(q.i+q.h-r.from,r.end-q.i-q.h);for(const d of off){const a=q.x-q.tz*d,b=q.z+q.tx*d,f=seam(a,b),w=easy[+(d>0)][k],e=q.lap?1:max(sm(f-1.2,f,abs(d)),(1-sm(5.8,9,tail))*sm(w+.8,w+2.4,abs(d))),y=heightAt(a,b);P.push(a,e?mix(y,coarse(a,b)-.002-(abs(d)>26||q.lap?.08:0),e):y,b);U.push(d)}}      // 河的两头，水边以外最后几米也接回粗格子的高度
+ {const m=life.bank=await snowSheet(P,U.length/R.length,'河岸细雪面'),q=m.geometry.attributes.ground,nn=m.geometry.attributes.normal;for(let i=0;i<q.count;i++){
+  if((i&1023)===0&&sceneNeedsBreak())await yieldScene();
+  const x=P[3*i],z=P[3*i+2],o=onBridge(x,z,.15),f=seam(x,z),e=sm(f-2.4,f+.1,abs(U[i]));if(e){const c=[0,1,2].map(j=>coarse(x,z,tg.attributes.normal,j)),v=new V(mix(nn.getX(i),c[0],e),mix(nn.getY(i),c[1],e),mix(nn.getZ(i),c[2],e)).normalize();nn.setXYZ(i,v.x,v.y,v.z)}if(o){const d=(x-o.a[0])*o.tx+(z-o.a[1])*o.tz;if(d>-.4&&d<o.L+.4&&o.y(clamp(d,0,o.L))-P[3*i+1]>.45)q.setX(i,2.4)}}}
  // 粗网格里整块落在这条带子内的三角形不再画
  const g=terrain.geometry,p=g.attributes.position,src=g.index.array,hid=k=>{const x=p.getX(k),z=p.getZ(k);if(riverGap(x,z)>24.4)return false;const s=riverS(x,z);return s>r.from+.3&&s<r.end-.3};
  const flag=new Uint8Array(p.count);for(let k=0;k<p.count;k++){const x=p.getX(k),z=p.getZ(k);if(x>-64&&x<154&&z>-331&&z<-74&&hid(k))flag[k]=1}
@@ -1677,10 +1748,11 @@ function lifeBench(bag,x,z,yaw){
  for(const d of [-.12,.02,.16])lifeBar(bag,P(-.86,.44,d),P(.86,.44,d),.125,.045);for(const [v,d] of [[.62,-.205],[.80,-.225]])lifeBar(bag,P(-.86,v,d),P(.86,v,d),.045,.12);lifePillow(bag,P(-.05,.462,.02),X,Z,1.62,.40,.11);lifePillow(bag,P(.1,.862,-.232),X,Z,1.45,.075,.05);boxHull(M,-.88,-.2,-.27,.88,.60,.24);boxHull(M,-.88,.3,-.31,.88,.92,-.16)
 }
 // ---- 旧屋墙脚的积雪：原来是一圈硬边白条，改用雪地同一种材质，贴着真实雪面起伏，转角收圆，遇到雪径和门口让开 ----
-function houseDrifts(){
+async function houseDrifts(){
  // 檐下（两侧墙）是屋顶滑下来的雪：离墙半米多一道高低不平、带棱块的雪埂，埂和墙之间留一条浅沟；山墙脚是风吹的：有的地方堆起来，有的地方刮得露出石脚
  const coarse=groundGrid(),A=terrain.geometry.attributes,sets=new Map(),W=[.02,.07,.13,.21,.31,.43,.57,.73,.91,1.12,1.36,1.62],m=W.length,out=[0,0,0,0,0,0,0,.05,.15,.38,.7,1];
  for(const o of villageHouses.userData.shells){
+  if(sceneNeedsBreak())await yieldScene();
   const w=o.w/2,d=o.d/2,ca=cos(o.a),sa=Math.sin(o.a),ph=13.3*Math.sin(o.x*71.23+o.z*19.4),st=o.small?.74:.90+.10*cos(4*o.x),C=[],key=floor(o.x/56)+','+floor(o.z/56),g=sets.get(key)||{P:[],I:[],E:[],L:[]};sets.set(key,g);
   for(let f=0;f<4;f++){const bx=[1,0,-1,0][f],bz=[0,1,0,-1][f],h=f%2?d:w,r=f%2?w:d,n=Math.ceil(2*h/.25);for(let i=0;i<=n;i++)C.push([bx*(2*i/n-1)*h+bz*r,-bz*(2*i/n-1)*h+bx*r,bz,bx,f,sm(0,1.1,h-abs(2*i/n-1)*h)]);for(let k=1;k<5;k++){const t=k/5*PI/2;C.push([bx*h+bz*r,-bz*h+bx*r,bz*cos(t)+bx*Math.sin(t),bx*cos(t)-bz*Math.sin(t),-1,0])}}
   const free=(x,z)=>{let k=1;for(const L of lanes){const t=trackAt(L,x,z);if(t)k*=sm(L.half+laneWide(L,t.s)-.1,L.half+laneWide(L,t.s)+1.1,abs(t.u))}return k};
@@ -1698,8 +1770,12 @@ function houseDrifts(){
   const R=lifeRng(floor(abs(o.x*131+o.z*977))+17),bit={P:[],S:[],I:[],N:[]};for(let i=0;i<14;i++){const e=i%2?1:-1,b=(2*R()-1)*(d-.7),q=.75+.75*R()**1.4,r=.016+.055*R()**2.2,lx=e*(w+q),x=o.x+lx*ca+b*sa,z=o.z+b*ca-lx*sa;if(free(x,z)<.95)continue;snowChunk(bit,x,heightAt(x,z)+st*max(0,lay(e*w,b,e,0,1,1,q)[0])+r*.2,z,r,R)}
   const k0=g.P.length/3;for(const v of bit.P)g.P.push(v);for(const v of bit.S){g.E.push(0);g.L.push(v)}for(const i of bit.I)g.I.push(k0+i)
  }
- for(const [k,{P,I,E,L}] of sets){const n=P.length/3,g=new T.BufferGeometry(),la=new Float32Array(3*n),sh=new Float32Array(2*n),gr=new Float32Array(n);g.setAttribute('position',new T.BufferAttribute(new Float32Array(P),3));g.setIndex(new T.BufferAttribute(new Uint32Array(I),1));g.computeVertexNormals();const N=g.attributes.normal;let up=0;for(let i=0;i<n;i++)up+=N.getY(i);if(up<0){for(let i=0;i<I.length;i+=3)[I[i],I[i+1]]=[I[i+1],I[i]];g.setIndex(new T.BufferAttribute(new Uint32Array(I),1));g.computeVertexNormals()}
-  for(let i=0;i<n;i++){const x=P[3*i],z=P[3*i+2];for(let c=0;c<3;c++)la[3*i+c]=coarse(x,z,A.lane,c);for(let c=0;c<2;c++)sh[2*i+c]=min(1,max(coarse(x,z,A.snowShelter,c),L[i])+.35*L[i]);gr[i]=coarse(x,z,A.ground,0);if(E[i]){const v=new V(...[0,1,2].map(c=>mix(N.array[3*i+c],coarse(x,z,A.normal,c),E[i]))).normalize();N.setXYZ(i,v.x,v.y,v.z)}}
+ for(const [k,{P,I,E,L}] of sets){
+  if(sceneNeedsBreak())await yieldScene();
+  const n=P.length/3,g=new T.BufferGeometry(),la=new Float32Array(3*n),sh=new Float32Array(2*n),gr=new Float32Array(n);g.setAttribute('position',new T.BufferAttribute(new Float32Array(P),3));g.setIndex(new T.BufferAttribute(new Uint32Array(I),1));g.computeVertexNormals();const N=g.attributes.normal;let up=0;for(let i=0;i<n;i++)up+=N.getY(i);if(up<0){for(let i=0;i<I.length;i+=3)[I[i],I[i+1]]=[I[i+1],I[i]];g.setIndex(new T.BufferAttribute(new Uint32Array(I),1));g.computeVertexNormals()}
+  for(let i=0;i<n;i++){
+   if((i&2047)===0&&sceneNeedsBreak())await yieldScene();
+   const x=P[3*i],z=P[3*i+2];for(let c=0;c<3;c++)la[3*i+c]=coarse(x,z,A.lane,c);for(let c=0;c<2;c++)sh[2*i+c]=min(1,max(coarse(x,z,A.snowShelter,c),L[i])+.35*L[i]);gr[i]=coarse(x,z,A.ground,0);if(E[i]){const v=new V(...[0,1,2].map(c=>mix(N.array[3*i+c],coarse(x,z,A.normal,c),E[i]))).normalize();N.setXYZ(i,v.x,v.y,v.z)}}
   g.setAttribute('lane',new T.BufferAttribute(la,3));g.setAttribute('snowShelter',new T.BufferAttribute(sh,2));g.setAttribute('ground',new T.BufferAttribute(gr,1));g.computeBoundingSphere();const q=new T.Mesh(g,terrain.material);q.name='旧屋墙脚雪 '+k;q.receiveShadow=true;scene.add(q);(life.far||=[]).push(q)}
 }
 // ---- 摆放 ----
@@ -1717,18 +1793,22 @@ async function buildLife(){
  // 停车处：三辆盖布过冬的车，一个刚开走的空位，路尽头是铲雪车推出来的大雪堆
  g=lifeBag('停车处');life.cars.slice(0,3).forEach(([x,z,a,t,s])=>{lifeProp(g,'车',x,z,a,{tint:t,scale:s,lift:-.03});carNest(g,x,z,a,s);lifeHeap(g,x+2.5,z+.1,.95,1.15,.42+.2*R(),0,3,false)});
  lifeHeap(g,91.9,-109.5,3.3,2.0,1.75,.12,46);lifeHeap(g,88.7,-117.3,1.2,1.9,.72,.05,16);lifeHeap(g,88.9,-111.6,1.0,1.3,.55,.4,9);{const y=heightAt(90.3,-111.3);lifeRod(g,[new V(90.3,y+.15,-111.3),new V(90.52,y+1.38,-111.12)],.017,10);lifeBar(g,new V(90.24,y+.02,-111.35),new V(90.33,y+.42,-111.28),.44,.035,{sw:2})}
+ if(sceneNeedsBreak())await yieldScene();
  // 岔口：路牌、灯
  g=lifeBag('岔口');{const [x,z]=[93.4,-136.4],y=lifePost(g,x,z,2.62),d=new V(-.86,0,.51),e=new V(.99,0,-.14),f=new V(-.10,0,-.995);lifeBoard(g,new V(x,y+2.44,z).addScaledVector(d,-.14),d,new V(-d.z,0,d.x),0,1.04);lifeBoard(g,new V(x,y+2.24,z).addScaledVector(e,-.14),e,new V(-e.z,0,e.x),1,.98);lifeBoard(g,new V(x,y+2.04,z).addScaledVector(f,-.14),f,new V(-f.z,0,f.x),2,.94);lifePillow(g,new V(x,y+2.515,z).addScaledVector(d,.36),d,new V(-d.z,0,d.x),.92,.05,.045);lifeHeap(g,x+.2,z-.1,.62,.55,.26,.3,3,false)}
  // 车道边的雪杆：左右错开，有的被撞歪
  g=lifeBag('车道');for(let s=7.4,i=0;s<road.len-6;s+=13+4*R(),i++){const [x,z]=laneSide(road,s,(i%2?-1:1)*(road.half+1.05+.2*R()));if(abs(z+133)<4.5||hypot(x-88.6,z+135.4)<1.5)continue;const y=heightAt(x,z),lean=[(R()-.5)*(R()<.2?.5:.12),(R()-.5)*.14],at=h=>new V(x+lean[0]*h,y+h,z+lean[1]*h);lifeRod(g,[at(-.3),at(1.62)],.021,10);lifeRod(g,[at(1.62),at(1.98)],.022,11);lifeRod(g,[at(1.70),at(1.78)],.024,1);hullOf([-.3,1.98].flatMap(h=>[0,1,2,3,4].map(k=>at(h).add(new V(.035*cos(k*1.257),0,.035*Math.sin(k*1.257))))))}
  for(const [s,u,a,b,h] of [[6.4,3.0,1.0,1.5,.62],[6.9,-3.1,.9,1.7,.7],[33.4,3.0,.8,2.3,.45],[54.4,-2.9,.8,2.6,.5],[80.4,2.9,.7,1.9,.38]]){const [x,z,t]=laneSide(road,s,u);lifeHeap(g,x,z,a,b,h,t,9)}
  {const [x,z]=laneSide(road,11.9,-2.9),y=lifePost(g,x,z,2.35),n=new V(-.35,0,-.937),t=new V(n.z,0,-n.x),q=(a,b,o)=>new V(x,y+b,z).addScaledVector(t,a).addScaledVector(n,o),disc=(o,rev)=>{const p=[],v=[];for(let i=0;i<20;i++){const a=i/20*2*PI;p.push(q(.29*cos(a),2.0+.29*Math.sin(a),o));v.push(TILE(2,4,.75+.226*cos(a),.689-.226*Math.sin(a)))}lifeFace(g,rev?p.reverse():p,rev?SW(6):v)};const s=n.clone().cross(t).y>0;disc(.045,!s);disc(.035,s);lifeFace(g,[q(-.24,1.56,.045),q(.24,1.56,.045),q(.24,1.70,.045),q(-.24,1.70,.045)],[TILE(2,4,.505,.995),TILE(2,4,.995,.995),TILE(2,4,.995,.932),TILE(2,4,.505,.932)])}
+ if(sceneNeedsBreak())await yieldScene();
  // 人行桥两头：雪板架、长凳、铲开的雪
  g=lifeBag('人行桥头');{const x=116.3,z=-131.6,a=.17,X=new V(cos(a),0,-Math.sin(a)),Z=new V(Math.sin(a),0,cos(a)),P=(u,v,d)=>{const px=x+X.x*u+Z.x*d,pz=z+X.z*u+Z.z*d;return new V(px,heightAt(x,z)+v,pz)};for(const e of [-1.15,1.15]){lifeBar(g,P(e,-.3,0),P(e,1.02,0),.10,.10);lifeBar(g,P(e,.03,-.34),P(e,.03,.34),.10,.08)}lifeBar(g,P(-1.35,.98,0),P(1.35,.98,0),.09,.07);lifePillow(g,P(0,1.03,0),X,Z,2.55,.10,.055);lifeBar(g,P(-1.25,.10,.30),P(1.25,.10,.30),.05,.09);
   const kinds=[[2,1,1.72],[3,0,1.66],[8,1,1.55],[0,7,1.78],[4,1,1.30],[14,0,1.68]];kinds.forEach(([c1,c2,l],i)=>{const u=-.92+i*.36+(R()-.5)*.08,dir=P(u+(R()-.5)*.10,.98,.055).sub(P(u,.02,.24)).normalize(),f=P(u,.0,.24);lifeSki(g,f,dir,X.clone().addScaledVector(dir,-X.dot(dir)).normalize(),l,c1,c2);if(i%2)for(const e of [-.09,.10])lifeRod(g,[P(u+e+.15,.0,.20),P(u+e*.6+.15,1.18,.03)],.0085,c1===0?1:c1)});const M=new T.Matrix4().makeBasis(X,new V(0,1,0),Z).setPosition(x,heightAt(x,z),z);boxHull(M,-1.4,-.2,-.12,1.4,1.62,.30)}
  lifeBench(g,115.7,-139.5,.12);lifeHeap(g,119.3,-131.2,1.1,.9,.62,.3,14);lifeHeap(g,119.7,-138.6,1.3,1.0,.80,-.2,18);lifeHeap(g,112.2,-133.4,.8,1.2,.34,1.4,6);lifeHeap(g,141.3,-126.7,1.75,.85,.62,.5,12);lifeHeap(g,142.7,-137.5,.95,.72,.40,.2,12);
+ if(sceneNeedsBreak())await yieldScene();
  // 坡上：下坡一侧的木扶手
  g=lifeBag('坡道');{const p=[];for(let s=0;s<foot.len;s+=.5){const [x,z]=along(foot,s);if(x<68.9&&x>61.6&&z<-107.2)p.push(s)}const a=p[0],b=p.at(-1),n=Math.round((b-a)/1.9),row=Array.from({length:n+1},(_,i)=>laneSide(foot,a+(b-a)*i/n,1.42+laneWide(foot,a+(b-a)*i/n)).slice(0,2)),end=laneSide(foot,b+1.5,2.15);lifeRail(g,[[72.2,-107.75],[71.1,-107.95],...row.slice(1),end.slice(0,2)])}
+ if(sceneNeedsBreak())await yieldScene();
  // 村口：柴垛、劈柴墩、梯子；东墙的柴垛和长凳见于实拍照片
  g=lifeBag('村口');lifeWood(g,55.3,-129.62,-.15+PI,2.7,1.18);{const x=52.7,z=-130.9,y=heightAt(x,z),n=11,ring=(h,r)=>Array.from({length:n},(_,i)=>new V(x+r*cos(-i/n*2*PI),y+h,z+r*Math.sin(-i/n*2*PI))),A=ring(-.1,.25),B=ring(.44,.235);lifeFace(g,B,B.map((_,i)=>TILE(0,4,.5+.44*cos(-i/n*2*PI),.5+.44*Math.sin(-i/n*2*PI))),[1.45,1.25,1.0]);for(let i=0;i<n;i++){const j=(i+1)%n;lifeFace(g,[A[i],A[j],B[j],B[i]],[TILE(1,4,.1+i*.06,.1),TILE(1,4,.16+i*.06,.1),TILE(1,4,.16+i*.06,.6),TILE(1,4,.1+i*.06,.6)],[.55,.47,.40])}hullOf([...A,...B]);const M=new T.Matrix4().makeTranslation(x+.02,y+.405,z).multiply(new T.Matrix4().makeRotationY(2.2)).multiply(new T.Matrix4().makeRotationX(2.12)).multiply(new T.Matrix4().makeTranslation(0,-.60,-.113));          // 斧刃劈进墩面
  lifeProp(g,'斧',x,z,0,{M,ghost:true});for(let i=0;i<9;i++){const t=R()*6.28,r=.42+.45*R(),X=x+r*cos(t),Z=z+r*Math.sin(t),q=R()*3.14,h=heightAt(X,Z)+.045;lifeBar(g,new V(X-.17*cos(q),h,Z-.17*Math.sin(q)),new V(X+.17*cos(q),h+.02*R(),Z+.17*Math.sin(q)),.06+.03*R(),.05+.03*R(),{col:[1.35,1.1,.86]})}}
@@ -1737,17 +1817,20 @@ async function buildLife(){
  lifeFence(g,[[23.4,-121.6],[19.6,-122.9],[16.4,-124.1]]);lifeFence(g,[[14.6,-124.9],[11.2,-126.3],[8.4,-127.5]]);
  {const x=18.9,z=-119.4,y=heightAt(x,z);for(const [r,h] of [[.42,.33],[.30,.86],[.21,1.25]]){const to=g.soft,k=to.P.length/3,n=18,m=11;for(let j=0;j<=m;j++)for(let i=0;i<=n;i++){const a=i/n*2*PI,b=j/m*PI,w=1+.03*Math.sin(3*a+j)+.03*Math.sin(5*b+a),N=new V(Math.sin(b)*cos(a),cos(b),Math.sin(b)*Math.sin(a));to.P.push(x+r*w*N.x,y+h+r*w*N.y*.95,z+r*w*N.z);to.N.push(N.x,N.y,N.z);to.K.push(1,1,1);if(i&&j){const d=k+j*(n+1)+i;to.I.push(d-n-2,d-n-1,d-1,d-n-1,d,d-1)}}}
   const f=new V(-.80,0,.60),s=new V(-f.z,0,f.x),q=(a,b,c)=>new V(x,y+b,z).addScaledVector(s,a).addScaledVector(f,c);lifeRod(g,[q(0,1.27,.17),q(.01,1.26,.29),q(.012,1.25,.40)],[.026,.017,.003],11,7);for(const e of [-.075,.075])lifeRod(g,[q(e,1.33,.165),q(e,1.33,.212)],[.022,.012],1,7);for(let i=0;i<3;i++)lifeRod(g,[q(0,.74+i*.13,.27+.012*i),q(0,.74+i*.13,.316)],[.020,.012],1,7);for(const e of [-1,1])lifeRod(g,[q(e*.22,.93,.02),q(e*.50,1.10,.06),q(e*.70,1.30+.05*e,.03)],[.014,.011,.006],12,6);lifeProp(g,'桶',0,0,0,{M:new T.Matrix4().makeRotationFromEuler(new T.Euler(PI+.10,.4,.12)).scale(new V(.86,.62,.86)).setPosition(x+.02,y+1.60,z),ghost:true,bare:true,tint:[.8,.8,.8]});hullOf([[.42,.02],[.45,.33],[.32,.95],[.2,1.62]].flatMap(([r,h])=>Array.from({length:8},(_,i)=>new V(x+r*cos(i*PI/4),y+h,z+r*Math.sin(i*PI/4)))));lifeSled(g,lifeSeat(20.4,-120.3,.9,.2,.4));lifeHeap(g,20.9,-118.3,1.25,1.0,.55,.5,12)}
+ if(sceneNeedsBreak())await yieldScene();
  // 街边和广场
  g=lifeBag('街边');{const [x,z,a,t,s]=life.cars[3];lifeProp(g,'车',x,z,a,{tint:t,scale:s,lift:-.03});carNest(g,x,z,a,s);lifeHeap(g,x+.2,z+3.4,1.3,.9,.55,.1,10);lifeHeap(g,x+.1,z-3.3,1.2,.8,.40,.1,6)}
+ if(sceneNeedsBreak())await yieldScene();
  g=lifeBag('广场');lifeHeap(g,12.4,-151.0,1.9,1.15,.98,-.28,24);lifeHeap(g,-6.6,-141.3,1.2,.9,.55,.4,12);
  if(life.cafe){const {board,table,chairs,broom,box}=life.cafe;if(board){const M=lifeProp(g,'黑板',...board),q=(u,y,s)=>new V(s*u,y,s*(.3612-.208*y)/.978).applyMatrix4(M);                       // 粉笔字写在两面板上
   for(const s of [-1,1])for(const [y0,y1,v0,v1] of [[.326,.45,.46,.46],[.45,1.312,.995,.445],[1.312,1.436,.46,.46]]){const f=(u,v)=>v0===v1?TILE(2,4,.03,.46):TILE(2,4,u,v);lifeFace(g,[q(-.385,y0,s),q(.385,y0,s),q(.385,y1,s),q(-.385,y1,s)],[f(.006,v0),f(.494,v0),f(.494,v1),f(.006,v1)])}}table&&lifeProp(g,'桌',...table);for(const c of chairs||[])lifeProp(g,'椅',...c);broom&&lifeProp(g,'扫帚',...broom);box&&lifeProp(g,'花箱',...box)}
+ if(sceneNeedsBreak())await yieldScene();
  for(const e of life.groups){for(const [k,b,mat] of [['村景道具',e.hard,life.mat],['村景积雪',e.soft,life.snow]]){if(!b.I.length)continue;const q=new T.BufferGeometry();q.setAttribute('position',new T.BufferAttribute(new Float32Array(b.P),3));q.setAttribute('normal',new T.BufferAttribute(new Float32Array(b.N),3));q.setAttribute('color',new T.BufferAttribute(new Float32Array(b.K),3));if(b.U)q.setAttribute('uv',new T.BufferAttribute(new Float32Array(b.U),2));q.setIndex(new T.BufferAttribute(new Uint32Array(windRight(b.P,b.N,b.I)),1));const m=new T.Mesh(q,mat);m.name=k+' '+e.name;m.castShadow=m.receiveShadow=true;q.computeBoundingSphere();wayside.add(m);if(!/^河岸/.test(e.name))(life.far||=[]).push(m)}
   for(const q of e.ground||[]){const m=new T.Mesh(q,terrain.material);m.name='清雪堆 '+e.name;m.castShadow=m.receiveShadow=true;q.computeBoundingSphere();wayside.add(m);(life.far||=[]).push(m)}}
  // 各组的顶点和索引已经复制到网格，远近切换使用 life.far 中的网格。
  life.groups.length=0;
  await yieldScene();
- houseDrifts();
+ await houseDrifts();
  // 河里的石头
  for(const kind of ['石甲','石乙']){const l=life.rocks.filter(q=>q.k===kind),e=life.kit[kind];for(const [src,mat,n] of [[e.body,life.mat,'河石'],[e.snow,life.snow,'河石积雪']]){const q=new T.BufferGeometry();q.setAttribute('position',new T.BufferAttribute(src.P,3));q.setAttribute('normal',new T.BufferAttribute(src.N,3));if(src.U)q.setAttribute('uv',new T.BufferAttribute(src.U,2));q.setAttribute('color',new T.BufferAttribute(new Float32Array(src.P.length).fill(1),3));q.setIndex(new T.BufferAttribute(src.I,1));const m=new T.InstancedMesh(q,mat,l.length),M=new T.Matrix4(),c=new T.Color();l.forEach((r,i)=>{M.makeRotationY(r.a).scale(new V(r.s,r.s*(.85+.3*treeHash(r.x,r.z,1)),r.s)).setPosition(r.x,r.y,r.z);m.setMatrixAt(i,M);m.setColorAt(i,c.setScalar(src.U?r.tint:1))});m.name=n+' '+kind;m.castShadow=m.receiveShadow=true;m.computeBoundingSphere();scene.add(m)}
   for(const r of l){const M=new T.Matrix4().makeRotationY(r.a).scale(new V(r.s,r.s,r.s)).setPosition(r.x,r.y,r.z);hullOf(e.hull[0].map(p=>new V(...p).applyMatrix4(M)))}}
@@ -2104,14 +2187,19 @@ function lechWallMaterial(mat,wall=0,lech=0){
   }`)
 }
 // ---- 雪面高度图：地形 + 墙脚雪坡，供墙面查询离雪面多高 ----
-function lechTopMap(){
+async function lechTopMap(){
  const a=lechArea,w=round2(a.w/a.n),h=round2(a.d/a.n);
  let half=unpack.take('wall',w,h);
  if(!half){const f=new Float32Array(w*h);
- for(let j=0;j<h;j++)for(let i=0;i<w;i++)f[j*w+i]=heightAt(a.x0+(i+.5)*a.n,a.z0+(j+.5)*a.n);
+ for(let j=0;j<h;j++){
+  if((j&7)===0&&sceneNeedsBreak())await yieldScene();
+  for(let i=0;i<w;i++)f[j*w+i]=heightAt(a.x0+(i+.5)*a.n,a.z0+(j+.5)*a.n);
+ }
  villageHouses.traverse(o=>{if(o.name!=='Lech 雪脚')return;const p=o.geometry.attributes.position;
   for(let k=0;k<p.count;k++){const i=floor((p.getX(k)-a.x0)/a.n),j=floor((p.getZ(k)-a.z0)/a.n);if(i>=0&&j>=0&&i<w&&j<h)f[j*w+i]=max(f[j*w+i],p.getY(k))}});
- half=new Uint16Array(w*h);for(let i=0;i<half.length;i++)half[i]=T.DataUtils.toHalfFloat(f[i]+14)}
+ half=new Uint16Array(w*h);for(let i=0;i<half.length;i++)half[i]=T.DataUtils.toHalfFloat(f[i]+14);
+ unpack.remember('wall',half);
+ }
  const t=new T.DataTexture(half,w,h,T.RedFormat,T.HalfFloatType);t.minFilter=t.magFilter=T.LinearFilter;t.needsUpdate=true;u.lechTop.value=t
 }
 const round2=x=>Math.round(x);
@@ -2407,8 +2495,8 @@ function bindDaylight(){
  }
 }
 
-function winterize(){
- lechTopMap();const seen=new Set();
+async function winterize(){
+ await lechTopMap();const seen=new Set();
  for(const root of [villageHouses,wayside])root.traverse(o=>{
   const m=o.material;if(!o.isMesh||!m||seen.has(m)||m===terrain.material||!m.isMeshStandardMaterial||o.name==='Window light'||m.transparent||m.emissiveMap)return;seen.add(m);
   if(o.name==='Wind-packed snow'||o.name==='Lech 雪')lechSnowMaterial(m);
@@ -5771,7 +5859,9 @@ function initialize(){
  await atStage(.16,'正在铺设雪面');
  buildLandscape();await yieldScene();await addTerrain();
  await atStage(.30,'正在连接雪道和缆车');
- buildHill();await yieldScene();buildTown();buildLifts();await yieldScene();
+ await buildHill();await yieldScene();buildTown();
+ if(sceneNeedsBreak())await yieldScene();
+ buildLifts();await yieldScene();
  await hillProps();snowWillow(scene,heightAt);particles();sprayCloud();
  await atStage(.40,'正在布置松林');
  if(typeof buildForest==='function')wood=buildForest(T,scene,heightAt);
@@ -5783,7 +5873,7 @@ function initialize(){
  await atStage(.56,'正在布置村庄');
  await buildLife();
  await atStage(.64,'正在准备积雪和光照');
- await photos;weather(0,true);installNearSpruces();installFlex();winterize();bindDaylight();
+ await photos;weather(0,true);installNearSpruces();installFlex();await winterize();bindDaylight();
  const firstReflection=await prepareReflection();
  await atStage(.71,'正在检查雪道和碰撞');
  await bootPhysics();

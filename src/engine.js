@@ -161,44 +161,121 @@ const unpack=(()=>{
   if(check(b)!==header.getUint32(a.byteLength-4,false))throw Error('二进制数据校验失败');
   return b;
  }
- const decoded=new Map();
+ // Normal tables are immutable. Store at most one verified copy per surface,
+ // shared by repeats of this site. No player data or network interceptors.
+ const decoded=new Map(),missing=new Map();
+ let shelf,storage;
+ const cacheKey=name=>new URL('assets/.computed/'+encodeURIComponent(name),location.href).href;
+ async function localTables(){
+  if(!globalThis.crypto?.subtle||typeof CompressionStream!=='function'||!globalThis.caches)return;
+  shelf??=caches.open(localGridCache);
+  storage=await shelf;
+  return storage;
+ }
+ async function matches(data,expected){
+  const hash=await crypto.subtle.digest('SHA-256',data);
+  return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')===expected;
+ }
+ // Encode the unmodified words before any mesh smooths its edge normals.
+ // The same predictor is inverted below for both the shipped and local data.
+ function remember(name,values){
+  const o=missing.get(name);
+  missing.delete(name);
+  if(!o||!storage||values.byteLength!==o.n*o.size)return;
+  const {n,size,width,stride}=o;
+  const words=size===2?values:new Uint32Array(values.buffer,values.byteOffset,n);
+  const planes=new Uint8Array(values.byteLength);
+  for(let row=0;row<n;row+=width)for(let i=row;i<row+width;i++){
+   const v=i<row+stride?words[i]:words[i]^words[i-stride];
+   planes[i]=v;planes[n+i]=v>>>8;
+   if(size===4){planes[2*n+i]=v>>>16;planes[3*n+i]=v>>>24}
+  }
+  matches(values,o.hash).then(async valid=>{
+   if(!valid)return;
+   const blob=new Blob([planes]);
+   const stream=blob.stream().pipeThrough(new CompressionStream('deflate'));
+   await storage.put(cacheKey(name),new Response(stream,{headers:{'X-Snow-Source':o.hash}}));
+  }).catch(()=>{}); // A private browser or a full disk needs no cache.
+ }
+ async function unpackGrid(o,planes){
+  const {size,n,width,stride}=o;
+  const data=size===2?new Uint16Array(n):new Uint32Array(n);
+  for(let row=0;row<n;row+=width)for(let i=row;i<row+width;i++){
+   let v=planes[i]|planes[n+i]<<8;
+   if(size===4)v|=planes[2*n+i]<<16|planes[3*n+i]<<24;
+   data[i]=i<row+stride?v:v^data[i-stride];
+  }
+  if(globalThis.crypto?.subtle&&!await matches(data,o.hash))throw Error('数据校验失败');
+  return {width,data:size===2?data:new Float32Array(data.buffer)};
+ }
+ async function reuse(name,o){
+  const cache=await localTables();
+  if(!cache||o.building)return;
+  const file=await cache.match(cacheKey(name));
+  if(o.building||file?.headers.get('X-Snow-Source')!==o.hash)return;
+  const planes=new Uint8Array(o.size*o.n);
+  const reader=file.body.pipeThrough(new DecompressionStream('deflate')).getReader();
+  let at=0;
+  for(;;){
+   const {value,done}=await reader.read();
+   if(done)break;
+   if(at+value.length>planes.length){await reader.cancel();return}
+   planes.set(value,at);at+=value.length;
+  }
+  if(at!==planes.length)return;
+  const entry=await unpackGrid(o,planes);
+  // A delayed disk read may finish after the corresponding geometry.
+  if(!o.building&&missing.delete(name))decoded.set(name,entry);
+ }
  async function snow(tables,coarse){
+  const lookups=[];
   for(const [name,o] of Object.entries(tables)){
    if(name===(coarse?'desktop':'touch'))continue;
    try{
     const value=await o.data;o.data=null;
-    if(!value)continue;
+    if(!value){
+     missing.set(name,o);
+     lookups.push(reuse(name,o).catch(()=>{}));
+     continue;
+    }
     const a=bytes(value);
     if(check(a)!==o.check)throw Error('压缩包损坏');
-    const {size,n,width,stride}=o,planes=await inflate(a,n*size,'deflate');
-    const data=size===2?new Uint16Array(n):new Uint32Array(n);
-    for(let row=0;row<n;row+=width){
-     for(let i=row;i<row+width;i++){
-      let v=planes[i]|planes[n+i]<<8;
-      if(size===4)v|=planes[2*n+i]<<16|planes[3*n+i]<<24;
-      data[i]=i<row+stride?v:v^data[i-stride];
-     }
-    }
-    if(globalThis.crypto?.subtle){
-     const hash=await crypto.subtle.digest('SHA-256',data);
-     if(Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')!==o.hash)throw Error('数据校验失败');
-    }
-    decoded.set(name,{width,data:size===2?data:new Float32Array(data.buffer)});
+    decoded.set(name,await unpackGrid(o,await inflate(a,o.n*o.size,'deflate')));
    }catch(e){console.warn('使用原算法重算',name,e.message)}
+  }
+  if(lookups.length){
+   // These reads run alongside the terrain download. Never wait for a slow
+   // disk before building the fallback. The application needs no storage.
+   let timer;
+   await Promise.race([Promise.all(lookups),new Promise(done=>{timer=setTimeout(done,80)})]);
+   clearTimeout(timer);
   }
  }
  function take(name,w,h){
+  const o=missing.get(name);
+  if(o)o.building=true;
   const entry=decoded.get(name);decoded.delete(name);
   return entry?.width===w&&entry.data.length===w*h?entry.data:null;
  }
- return {bytes,block,mesh,inflate,district,snow,take}
+ return {bytes,block,mesh,inflate,district,snow,take,remember}
 })();
 
 // 只在装配过程中让出事件循环。旧浏览器使用一次性的消息队列，隐藏页面也能继续。
 // 合成线程需要短暂的空隙派发触摸。只在触屏连续忙了一段时间后等待，最多 30 毫秒。
 let yielded=0;
+// End long geometry jobs between rows, never inside a sample. A standing
+// user may start moving at any point, including during these background jobs.
+function sceneNeedsBreak(){
+ return !renderMode && !!window.snowWalk?.canWalk && !document.hidden && performance.now()-yielded>=12;
+}
 function yieldScene(){
  const tick=performance.now(),busy=tick-yielded>65;yielded=tick;
+ // A chain of scheduler.yield continuations has priority over the next
+ // interactive frame. Submit new tasks while walking to leave input room.
+ if(window.snowWalk?.canWalk&&!document.hidden){
+  if(globalThis.scheduler?.postTask)return scheduler.postTask(()=>{},{priority:'user-visible'});
+  return new Promise(done=>setTimeout(done,0));
+ }
  if(touch&&!renderMode&&busy&&!document.hidden&&typeof requestIdleCallback==='function'){
   return new Promise(done=>requestIdleCallback(done,{timeout:30}));
  }

@@ -1,7 +1,15 @@
 // Same-origin assets. Give each binary its own ArrayBuffer so typed views start at byte 0.
 // Match the terrain resolution once, even if a pointer is attached mid-download.
 const touch = matchMedia('(pointer:coarse)').matches;
+const localGridCache='lech-snow-grids-v1';
 const inlineResource = (() => {
+  // A cached entrance can follow either a fast visit with HTTP tables or a
+  // slow visit with locally generated tables. Probe only our own cache name.
+  // Storage is optional and this hint never blocks a request.
+  let computedBefore;
+  if(firstLight)try{
+    caches.has(localGridCache).then(exists=>{computedBefore=exists},()=>{});
+  }catch{}
   // Each consumer can wait for its own file while other requests are in flight.
   // Never keep a resolved promise here after its only consumer takes it.
   const assets = new Map(), pending = new Map(), urls = new Set();
@@ -396,11 +404,11 @@ const inlineResource = (() => {
         selected=selected.filter(item=>item!==file);total-=file.size;
       }catch{ /* Keep the standalone resource in the queue. */ }
     }
-    // Derived snow tables are an accelerator on a fast link or a cache hit.
-    // On a slower link compute identical heights and normals while fetching
-    // the village. Reserve transfer slots for irreplaceable source data.
+    // A fast first visit puts the shipped tables in the HTTP cache. A slow
+    // visit computes the same tables while fetching the rest of the village.
     const transfer = performance.getEntriesByName(new URL(manifest.walk.path,location.href).href).at(-1);
-    const derive = firstLight && (rerouted||!transfer||transfer.transferSize>0&&transfer.duration>165)
+    const useLocal = !transfer || (transfer.transferSize ? transfer.duration>165 : computedBefore!==false);
+    const derive = firstLight && (rerouted||useLocal)
       && !new URLSearchParams(location.search).has('tables');
     if(derive){
       selected=selected.filter(item=>{

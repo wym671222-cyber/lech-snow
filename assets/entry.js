@@ -1842,9 +1842,11 @@ async function buildWalkVillage(group,opening=null){
    const wide=Math.ceil((4*(w+d)+1.6)/SQ)+2,high=Math.ceil((ridge+.5)/SQ)+2,r=shadeRow;if(r.x+wide>SW){r.x=0;r.y+=r.h;r.h=0}
    const lot=[r.x,r.y];o.lot=[r.x,r.y,wide,high,w,d];r.x+=wide;r.h=max(r.h,high);return lot
  }
- function shadeBake(plots){
+ async function shadeBake(plots){
    const H=shadeRow.y+shadeRow.h,px=new Uint8Array(SW*H).fill(255);
-   for(const o of plots){const [X0,Y0,wide,high,w,d]=o.lot,W0=2*w+.4,D0=2*d+.4;
+   for(const o of plots){
+     if(sceneNeedsBreak())await yieldScene();
+     const [X0,Y0,wide,high,w,d]=o.lot,W0=2*w+.4,D0=2*d+.4;
      for(let f=0;f<4;f++){const side=f%2,U=side?d:w,P=side?w:d,sg=f<2?1:-1,s0=[0,W0,W0+D0,2*W0+D0][f],n=floor((2*U+.4)/SQ),x0=X0+Math.round(s0/SQ),A=new Float32Array(n*high).fill(1),box=[];
        for(const [x,y,z,bw,bh,bd] of o.near){const c=side?z:x,l=side?bd:bw,q=(side?x:z)*sg,t=side?bw:bd,zo=q+t/2-P,zi=q-t/2-P,a=max(c-l/2,-U-.2),b=min(c+l/2,U+.2);if(zo<.12||zi>(l<.12?.12:.07)||b-a<.012||l*bh<.012||y>high*SQ||y+bh<-.4)continue;box.push([a,b,y,y+bh,zo])}
        box.sort((a,b)=>(b[1]-b[0])*(b[3]-b[2])-(a[1]-a[0])*(a[3]-a[2]));const keep=[];for(const b of box)if(!keep.some(k=>k[0]<b[0]+.012&&k[1]>b[1]-.012&&k[2]<b[2]+.012&&k[3]>b[3]-.012&&k[4]>b[4]-.03))keep.push(b);      // 躲在大件里面的小件不另算
@@ -2883,10 +2885,11 @@ async function buildWalkVillage(group,opening=null){
  for(const o of plots){
    house(o);
    if(opening)await opening.pause();
+   else if(sceneNeedsBreak())await yieldScene();
  }
  solid=near=null;
  if(!opening){
-   shadeBake(plots);
+   await shadeBake(plots);
    await yieldScene();raiseLech(village,snow.mat);
  }
  for(const g of [wood,snow,iron,glass,frost,plaster,paint]){
@@ -3477,7 +3480,7 @@ const arrivalScene=(()=>{
    let stamp=performance.now();
    const pause=async()=>{
      if(performance.now()-stamp<10)return;
-     if(globalThis.scheduler?.yield)await scheduler.yield();
+     if(globalThis.scheduler?.postTask)await scheduler.postTask(()=>{},{priority:'user-visible'});
      else await new Promise(done=>setTimeout(done,0));
      stamp=performance.now();
    };
@@ -3497,6 +3500,24 @@ const arrivalScene=(()=>{
      ctx.clearRect(0,0,1,2);ctx.drawImage(flipped,0,0);flipped.close();
      return ctx.getImageData(0,1,1,1).data[3]===255;
    })().catch(()=>false);
+   // A decoded bitmap pins ~93 MiB across the opening textures. After
+   // upload retain just the compressed image for a possible context restore.
+   // Switching texture.source.data does not touch the resident GPU pixels.
+   function keepSource(texture,payload){
+     const bitmap=texture.image;
+     if(!bitmap.close||bitmap.width*bitmap.height<128*1024)return;
+     const image=new Image(),url=URL.createObjectURL(payload);
+     image.decoding='async';
+     image.onload=()=>{
+       URL.revokeObjectURL(url);
+       if(!stopped&&bitmap.width&&texture.image===bitmap){
+         texture.image=image;
+         bitmap.close();
+       }
+     };
+     image.onerror=()=>URL.revokeObjectURL(url);
+     image.src=url;
+   }
    let stopped=false;
    const receive=async packet=>{
      const {images}=await packet;
@@ -3525,6 +3546,7 @@ const arrivalScene=(()=>{
      for(const name of Object.keys(images)){
        if(stopped)return;
        renderer.initTexture(textures[name]);
+       keepSource(textures[name],images[name]);
        await pause();
      }
    };
@@ -4049,7 +4071,15 @@ function bindTrailHud({data,pose,canvas,toggleTrek,reset,options,held,savePhoto}
 // Same-origin assets. Give each binary its own ArrayBuffer so typed views start at byte 0.
 // Match the terrain resolution once, even if a pointer is attached mid-download.
 const touch = matchMedia('(pointer:coarse)').matches;
+const localGridCache='lech-snow-grids-v1';
 const inlineResource = (() => {
+  // A cached entrance can follow either a fast visit with HTTP tables or a
+  // slow visit with locally generated tables. Probe only our own cache name.
+  // Storage is optional and this hint never blocks a request.
+  let computedBefore;
+  if(firstLight)try{
+    caches.has(localGridCache).then(exists=>{computedBefore=exists},()=>{});
+  }catch{}
   // Each consumer can wait for its own file while other requests are in flight.
   // Never keep a resolved promise here after its only consumer takes it.
   const assets = new Map(), pending = new Map(), urls = new Set();
@@ -4444,11 +4474,11 @@ const inlineResource = (() => {
         selected=selected.filter(item=>item!==file);total-=file.size;
       }catch{ /* Keep the standalone resource in the queue. */ }
     }
-    // Derived snow tables are an accelerator on a fast link or a cache hit.
-    // On a slower link compute identical heights and normals while fetching
-    // the village. Reserve transfer slots for irreplaceable source data.
+    // A fast first visit puts the shipped tables in the HTTP cache. A slow
+    // visit computes the same tables while fetching the rest of the village.
     const transfer = performance.getEntriesByName(new URL(manifest.walk.path,location.href).href).at(-1);
-    const derive = firstLight && (rerouted||!transfer||transfer.transferSize>0&&transfer.duration>165)
+    const useLocal = !transfer || (transfer.transferSize ? transfer.duration>165 : computedBefore!==false);
+    const derive = firstLight && (rerouted||useLocal)
       && !new URLSearchParams(location.search).has('tables');
     if(derive){
       selected=selected.filter(item=>{

@@ -150,9 +150,11 @@ async function buildWalkVillage(group,opening=null){
    const wide=Math.ceil((4*(w+d)+1.6)/SQ)+2,high=Math.ceil((ridge+.5)/SQ)+2,r=shadeRow;if(r.x+wide>SW){r.x=0;r.y+=r.h;r.h=0}
    const lot=[r.x,r.y];o.lot=[r.x,r.y,wide,high,w,d];r.x+=wide;r.h=max(r.h,high);return lot
  }
- function shadeBake(plots){
+ async function shadeBake(plots){
    const H=shadeRow.y+shadeRow.h,px=new Uint8Array(SW*H).fill(255);
-   for(const o of plots){const [X0,Y0,wide,high,w,d]=o.lot,W0=2*w+.4,D0=2*d+.4;
+   for(const o of plots){
+     if(sceneNeedsBreak())await yieldScene();
+     const [X0,Y0,wide,high,w,d]=o.lot,W0=2*w+.4,D0=2*d+.4;
      for(let f=0;f<4;f++){const side=f%2,U=side?d:w,P=side?w:d,sg=f<2?1:-1,s0=[0,W0,W0+D0,2*W0+D0][f],n=floor((2*U+.4)/SQ),x0=X0+Math.round(s0/SQ),A=new Float32Array(n*high).fill(1),box=[];
        for(const [x,y,z,bw,bh,bd] of o.near){const c=side?z:x,l=side?bd:bw,q=(side?x:z)*sg,t=side?bw:bd,zo=q+t/2-P,zi=q-t/2-P,a=max(c-l/2,-U-.2),b=min(c+l/2,U+.2);if(zo<.12||zi>(l<.12?.12:.07)||b-a<.012||l*bh<.012||y>high*SQ||y+bh<-.4)continue;box.push([a,b,y,y+bh,zo])}
        box.sort((a,b)=>(b[1]-b[0])*(b[3]-b[2])-(a[1]-a[0])*(a[3]-a[2]));const keep=[];for(const b of box)if(!keep.some(k=>k[0]<b[0]+.012&&k[1]>b[1]-.012&&k[2]<b[2]+.012&&k[3]>b[3]-.012&&k[4]>b[4]-.03))keep.push(b);      // 躲在大件里面的小件不另算
@@ -1191,10 +1193,11 @@ async function buildWalkVillage(group,opening=null){
  for(const o of plots){
    house(o);
    if(opening)await opening.pause();
+   else if(sceneNeedsBreak())await yieldScene();
  }
  solid=near=null;
  if(!opening){
-   shadeBake(plots);
+   await shadeBake(plots);
    await yieldScene();raiseLech(village,snow.mat);
  }
  for(const g of [wood,snow,iron,glass,frost,plaster,paint]){

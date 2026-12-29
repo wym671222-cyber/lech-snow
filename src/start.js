@@ -12,7 +12,9 @@
  await atStage(.16,'正在铺设雪面');
  buildLandscape();await yieldScene();await addTerrain();
  await atStage(.30,'正在连接雪道和缆车');
- buildHill();await yieldScene();buildTown();buildLifts();await yieldScene();
+ await buildHill();await yieldScene();buildTown();
+ if(sceneNeedsBreak())await yieldScene();
+ buildLifts();await yieldScene();
  await hillProps();snowWillow(scene,heightAt);particles();sprayCloud();
  await atStage(.40,'正在布置松林');
  if(typeof buildForest==='function')wood=buildForest(T,scene,heightAt);
@@ -24,7 +26,7 @@
  await atStage(.56,'正在布置村庄');
  await buildLife();
  await atStage(.64,'正在准备积雪和光照');
- await photos;weather(0,true);installNearSpruces();installFlex();winterize();bindDaylight();
+ await photos;weather(0,true);installNearSpruces();installFlex();await winterize();bindDaylight();
  const firstReflection=await prepareReflection();
  await atStage(.71,'正在检查雪道和碰撞');
  await bootPhysics();

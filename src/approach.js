@@ -337,7 +337,7 @@ const arrivalScene=(()=>{
    let stamp=performance.now();
    const pause=async()=>{
      if(performance.now()-stamp<10)return;
-     if(globalThis.scheduler?.yield)await scheduler.yield();
+     if(globalThis.scheduler?.postTask)await scheduler.postTask(()=>{},{priority:'user-visible'});
      else await new Promise(done=>setTimeout(done,0));
      stamp=performance.now();
    };
@@ -357,6 +357,24 @@ const arrivalScene=(()=>{
      ctx.clearRect(0,0,1,2);ctx.drawImage(flipped,0,0);flipped.close();
      return ctx.getImageData(0,1,1,1).data[3]===255;
    })().catch(()=>false);
+   // A decoded bitmap pins ~93 MiB across the opening textures. After
+   // upload retain just the compressed image for a possible context restore.
+   // Switching texture.source.data does not touch the resident GPU pixels.
+   function keepSource(texture,payload){
+     const bitmap=texture.image;
+     if(!bitmap.close||bitmap.width*bitmap.height<128*1024)return;
+     const image=new Image(),url=URL.createObjectURL(payload);
+     image.decoding='async';
+     image.onload=()=>{
+       URL.revokeObjectURL(url);
+       if(!stopped&&bitmap.width&&texture.image===bitmap){
+         texture.image=image;
+         bitmap.close();
+       }
+     };
+     image.onerror=()=>URL.revokeObjectURL(url);
+     image.src=url;
+   }
    let stopped=false;
    const receive=async packet=>{
      const {images}=await packet;
@@ -385,6 +403,7 @@ const arrivalScene=(()=>{
      for(const name of Object.keys(images)){
        if(stopped)return;
        renderer.initTexture(textures[name]);
+       keepSource(textures[name],images[name]);
        await pause();
      }
    };

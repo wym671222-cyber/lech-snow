@@ -64,7 +64,7 @@
 | 打开到哪一步 | 现在可以做什么 | 首次访问累计传输量示例 |
 | --- | --- | ---: |
 | 看到钟楼和雪山，控制栏出现 | 变焦、小范围环视、选道 | 约 0.59 MB |
-| 雪路就绪 | 在约 112 × 142 米的雪坡上步行、转身、碰撞 | 约 3.43 MB |
+| 雪路就绪 | 在约 112 × 142 米的雪坡上步行、转身、碰撞 | 约 3.44 MB |
 | 雪谷就绪 | 滑雪、飞行、走进村庄、切换天气、放映 | 约 35–39 MB |
 
 示例采用 1440 × 810、像素比 1、AVIF 和压缩传输的脚本。不同屏幕会选不同尺寸的画面，4K 视口在开始步行前约需 4.96 MB。首次打开地图会另外读取一张航拍图。实际时间取决于网络、解码和显卡。
@@ -106,6 +106,8 @@ python3 -B tools/manifest.py --check
 node tools/check-walk.cjs
 node tools/check-walk.cjs --touch --limited --memory
 node tools/check-delivery.cjs
+node tools/check-cache.cjs
+node tools/check-cache.cjs --touch
 node tools/check-visuals.cjs
 node tools/check-visuals.cjs --touch --derive
 node tools/check-visuals.cjs --4k
@@ -114,6 +116,7 @@ node tools/check-visuals.cjs --4k
 - 可以用 `LECH_CHROMIUM` 指定独立测试浏览器，`LECH_PLAYWRIGHT` 指定 Playwright 模块。默认测试地址是 `http://127.0.0.1:8000/`，也可以追加待测网址。
 - `check-walk.cjs` 记录首张清晰画面、控制栏、三维雪路、真实按键或摇杆位移、完整场景五个时间，检查位置交接和选道。首次位移达到 10 秒时报错。传输量由浏览器按来源统计，包含跨域请求，区分主动取消和失败。`--quick` 只测到位移，`--limited` 模拟 18 Mbps 下行和 160 ms 延迟。`--memory` 报告回收后的 JS 堆和外部缓冲区，不含整个浏览器和显存。
 - `check-delivery.cjs` 用本地文件模拟两条下载路径，检查分段损坏、慢连接、服务限流和单个文件卡住时的恢复。模拟时间仅用于排查回归。
+- `check-cache.cjs` 用本地服务器和独立浏览器验证六种访问情形。慢网时本机算出的雪面数据会在校验后压缩保存，桌面约 4 MB，触屏约 2.7 MB。再次打开时复核内容，缓存损坏、无法读取或空间不足时用原算法重算。缓存不记录路线和位置。
 - `check-visuals.cjs` 比较开场和完整场景的颜色误差与边缘细节。`--derive` 验证现场计算雪面的路径。要做新旧回归，把两版分别启动在两个本地端口，依次传入新版和旧版地址。脚本在同一浏览器中固定时间步，核对 8 个画面、角色状态、位置和碰撞体数量。通过 `?full=1` 也可直接看完整场景。
 
 [GitHub Pages 在线版](https://wym671222-cyber.github.io/lech-snow/)供试玩，[Ross 的个人主页](https://aiross.wang/#explore)保留项目介绍。
