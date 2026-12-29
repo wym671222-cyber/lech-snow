@@ -31,13 +31,20 @@
     }
     const {left,right,front,back}=terrain;
     const w=right-left,h=back-front;
-    const snow=new T.PlaneGeometry(w,h,w*3,h*3);
+    // The collision field is finite. Continue the snow beyond every walkable
+    // edge, with a coarser grid outside the field and mirrored snow texture.
+    const rim=16;
+    const snow=new T.PlaneGeometry(w+2*rim/3,h+2*rim/3,w*3+2*rim,h*3+2*rim);
     snow.rotateX(-pi/2);
     snow.translate(0,0,(front+back)/2);
-    const vertices=snow.attributes.position;
+    const {position:vertices,uv}=snow.attributes;
     for(let i=0;i<vertices.count;i++){
-      const x=vertices.getX(i),z=vertices.getZ(i);
-      vertices.setY(i,terrain.height(x,z));
+      const u=vertices.getX(i),v=vertices.getZ(i);
+      const x=clamp(u,left,right),z=clamp(v,front,back);
+      const dx=9*(u-x),dz=9*(v-z);
+      const drop=Math.max(-dz,0)*.039;
+      vertices.setXYZ(i,x+dx,terrain.height(x,z)-drop,z+dz);
+      uv.setXY(i,(x-dx*.42-left)/w,(back-z+dz*.42)/h);
     }
     textures.terrain.anisotropy=4;
     const powder=plain({map:textures.terrain});
@@ -140,25 +147,65 @@
     sign.scale.set(1.49,.31,.09);sign.rotation.y=-.28;
     bar(scene,2.696,signY+2.49,-2.48,1.50,.045,.124,cap).rotation.y=-.28;
     // Low-detail envelopes coincide with the houses at the edge of the walk.
-    const dark=plain({color:0x58453f}),glass=plain({color:0x374150}),stucco=plain({color:0xd5d4d1});
+    const elevations=[0,1,2].map(style=>new T.MeshLambertMaterial({map:fabric(768,512,ctx=>{
+      const fill=(c,...r)=>{ctx.fillStyle=c;ctx.fillRect(...r)};
+      const line=style===1?204:247;
+      fill(['#c9bfb0','#d3ccba','#b8ada4'][style],0,0,768,512);
+      for(let y=0;y<line;y+=9){
+        fill(['#503b31','#4b362d','#6c4b39'][style],0,y,768,9);
+        fill('#291d19',0,y+8,768,1);
+      }
+      for(let i=0;i<6800;i++){
+        const y=(i*241.135)%512;
+        fill(i%2?'#34160414':'#f2deb71c',(i*347.187)%788-20,y,y<line?8+i%71:1+i%5,1+i%2);
+      }
+      const shade=ctx.createLinearGradient(0,0,0,512);
+      for(const [at,c] of [[0,'#120f1bbd'],[.16,'#13162212'],[.65,'#26304508'],[1,'#28314484']])shade.addColorStop(at,c);
+      ctx.fillStyle=shade;ctx.fillRect(0,0,768,512);
+      const bays=style===0?3:4;
+      for(let k=0;k<bays;k++){
+        const x=Math.round((k+.5)*768/bays);
+        for(const y of [64,267]){
+          const lit=(k+style)%4===2 && y===267;
+          fill('#22171b66',x-42,y+5,92,103);
+          fill('#251e1a',x-42,y-5,84,105);
+          fill('#937962',x-36,y,72,95);
+          for(const dx of [-31,2])for(const dy of [5,48]){
+            fill(lit?'#f1be7d':dy===5?'#3d4958':'#20262e',x+dx,y+dy,29,40);
+            fill(lit?'#ffdfa2':'#6d7988',x+dx+4,y+dy,3,40);
+          }
+          fill('#d2d7e2',x-47,y+96,94,5);
+          if(style!==1&&y===267)for(const edge of [-77,45]){
+            fill('#43352c',x+edge,y-4,32,103);
+            for(let a=1;a<98;a+=6)fill('#735947',x+edge,y+a,32,2);
+          }
+        }
+      }
+      fill('#2e2022',0,line-15,768,15);
+      fill('#2a222440',0,line,768,12);
+      fill('#2a1e1b',0,line-68,768,9);
+      fill('#d7d9db',0,line-71,768,4);
+      for(let k=0;k<768;k+=13)fill('#45332d',k,line-61,9,48);
+    })}));
+    const fascia=new T.MeshLambertMaterial({map:grain,color:0x96786c});
+    let house=0;
     for(const [xx,zz,ww,dd,round,low,high,angle] of data.ground.boxes){
       if(round||high-low<2500||ww<2000||dd<2000)continue;
       const g=new T.Group();scene.add(g);
       const w=ww/500,d=dd/500,h=(high-low)/1000;
       g.position.set(xx/1000,low/1000,zz/1000);g.rotation.y=angle/1e4;
-      bar(g,0,h/2,0,w,h,d,stucco);
-      bar(g,0,h-.9,0,w+.1,1.8,d+.1,dark);
+      bar(g,0,h/2,0,w,h,d,elevations[house++%3]);
+      const end=new T.Shape();
+      end.moveTo(-w/2,h-.04);end.lineTo(w/2,h-.04);end.lineTo(0,h+w*.212);end.closePath();
+      const loft=new T.ExtrudeGeometry(end,{depth:d,bevelEnabled:false});
+      add(loft,fascia,0,0,-d/2,g);
       for(const face of [-1,1]){
-        const tilt=face*.44;
-        const roof=bar(g,face*w*.25,h+w*.059,0,w*.56+1,.44,d+1.35,ice);
-        roof.rotation.z=-tilt;
-        for(let k=-1;k<=1;k++){
-          for(const y of [h-.91,h-3.18]){
-            bar(g,k*w*.29,y,face*(d/2+.07),1,.96,.06,glass);
-            bar(g,k*w*.29,y-.49,face*(d/2+.1),1.2,.09,.19,ice);
-            bar(g,face*(w/2+.07),y,k*d*.29,.07,.98,1,glass);
-          }
-        }
+        const tilt=face*.40;
+        const x=face*(w*.25+.16),y=h+w*.106-.08;
+        bar(g,x,y,0,w*.55+.44,.25,d+1.35,fascia).rotation.z=-tilt;
+        bar(g,x,y+.24,0,w*.55+.51,.29,d+1.43,ice).rotation.z=-tilt;
+        bar(g,face*(w*.5+.18),h*.58,0,.44,.15,d+.16,fascia);
+        bar(g,face*(w*.5+.18),h*.58+.11,0,.46,.072,d+.19,ice);
       }
     }
     return {scene,sky};
@@ -324,7 +371,8 @@
       camera.rotation.set(pose.pitch,pose.yaw,0,'YXZ');
       camera.fov=360/pi*Math.atan(Math.tan(pose.fov*pi/360)*Math.min(1,Math.pow(1.9/camera.aspect,.73)));
       camera.updateProjectionMatrix();
-      sky.position.set(.12,1.72,8.73);
+      const descent=clamp((-pose.z-32)/54,0,1);
+      sky.position.set(.12,1.72-12.2*descent*descent,8.73-12*descent);
       if(t>tipUntil)help.hidden=true;
       renderer.render(scene,camera);
       raf=requestAnimationFrame(draw);

@@ -76,4 +76,6 @@ python3 -m http.server 8000 --bind 127.0.0.1
 - 修改脚本或替换资源后，运行 `python3 tools/manifest.py` 更新入口中的版本与完整性校验，再运行 `python3 tools/manifest.py --check`。在线版由 GitHub Pages 托管，[Ross 的个人主页](https://aiross.wang/#explore) 提供介绍与试玩入口。游玩无需安装前端依赖。
 - `src/walk.js` 和 `src/walk-ground.js` 负责首段步行与碰撞。更改地形、植被、道路、碰撞或建筑后，先更新清单并启动上面的本地服务器。在已安装 Playwright 和 Chromium 的开发环境中运行 `LECH_LOCAL=http://127.0.0.1:8000/ node tools/bake.cjs`，它通过 `tools/walk-data.cjs` 从完整版提取地形、路线与碰撞，并把同一场景的视图和树木写入 `assets/walk.bin`。再更新并校验清单。可用 `?full=1` 跳过快速步行，对比原场景。
 
+- 首次访问测速也使用 Playwright。在本地服务器运行时执行 `node tools/check-walk.cjs`，或追加已部署的网址。脚本用新浏览器记录首次按键产生位移、完整场景就绪的时间，检查切换位置和选道面板。追加 `--touch` 模拟触屏摇杆，`--quick` 只测首次移动。首次移动用时达到 10 秒时测试会报错。
+
 </details>
