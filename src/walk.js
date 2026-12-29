@@ -3,6 +3,36 @@
 (() => {
   const clamp = (n,a,b) => Math.min(b,Math.max(a,n));
   const pi = Math.PI;
+  // Write the final snowfield directly. MeshBasicMaterial needs position and UV
+  // only. Preserve the original plane's triangle order and Float32 rounding.
+  function snowGeometry(T,terrain){
+    const {left,right,front,back}=terrain;
+    const w=right-left,h=back-front,rim=16;
+    const nx=w*3+2*rim,nz=h*3+2*rim,count=(nx+1)*(nz+1);
+    const width=w+2*rim/3,length=h+2*rim/3;
+    const pos=new Float32Array(count*3),uv=new Float32Array(count*2);
+    const indices=new Uint32Array(nx*nz*6);
+    let i=0,k=0;
+    // Extend the snow with a coarser, mirrored rim beyond the collision field.
+    for(let row=0;row<=nz;row++){
+      const v=Math.fround(Math.fround(row*(length/nz)-length/2)+(front+back)/2);
+      const z=clamp(v,front,back),dz=9*(v-z),drop=Math.max(-dz,0)*.039;
+      for(let col=0;col<=nx;col++,i++){
+        const u=Math.fround(col*(width/nx)-width/2),x=clamp(u,left,right),dx=9*(u-x);
+        pos[3*i]=x+dx;pos[3*i+1]=terrain.height(x,z)-drop;pos[3*i+2]=z+dz;
+        uv[2*i]=(x-dx*.42-left)/w;uv[2*i+1]=(back-z+dz*.42)/h;
+        if(row===nz||col===nx)continue;
+        const b=i+nx+1;
+        indices[k++]=i;indices[k++]=b;indices[k++]=i+1;
+        indices[k++]=b;indices[k++]=b+1;indices[k++]=i+1;
+      }
+    }
+    const snow=new T.BufferGeometry();
+    snow.setAttribute('position',new T.BufferAttribute(pos,3));
+    snow.setAttribute('uv',new T.BufferAttribute(uv,2));
+    snow.setIndex(new T.BufferAttribute(indices,1));
+    return snow;
+  }
   async function makeScene(T, data, terrain) {
     const scene = new T.Scene();
     const textures={};
@@ -29,23 +59,7 @@
       face.translateZ(-143);
       face.renderOrder=-5;
     }
-    const {left,right,front,back}=terrain;
-    const w=right-left,h=back-front;
-    // The collision field is finite. Continue the snow beyond every walkable
-    // edge, with a coarser grid outside the field and mirrored snow texture.
-    const rim=16;
-    const snow=new T.PlaneGeometry(w+2*rim/3,h+2*rim/3,w*3+2*rim,h*3+2*rim);
-    snow.rotateX(-pi/2);
-    snow.translate(0,0,(front+back)/2);
-    const {position:vertices,uv}=snow.attributes;
-    for(let i=0;i<vertices.count;i++){
-      const u=vertices.getX(i),v=vertices.getZ(i);
-      const x=clamp(u,left,right),z=clamp(v,front,back);
-      const dx=9*(u-x),dz=9*(v-z);
-      const drop=Math.max(-dz,0)*.039;
-      vertices.setXYZ(i,x+dx,terrain.height(x,z)-drop,z+dz);
-      uv.setXY(i,(x-dx*.42-left)/w,(back-z+dz*.42)/h);
-    }
+    const snow=snowGeometry(T,terrain);
     textures.terrain.anisotropy=4;
     const powder=plain({map:textures.terrain});
     // Restore the small, world-locked grain that would otherwise be lost in
@@ -254,7 +268,8 @@
     const canvas=q('canvas'),pad=q('.mini-pad'),handle=q('.mini-pad span');
     const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
     const camera=new T.PerspectiveCamera(65.8,1,.05,510);
-    const pose={...data.spawn};
+    // The reset key only needs the spawn point, not the packed image strings.
+    const spawn=data.spawn,pose={...spawn};
     const abort=new AbortController(),options={signal:abort.signal};
     const held={},stick={x:0,z:0},drag={};
     const help=q('.mini-help'),pick=q('.pick'),trek=q('.trek'),status=q('.mini-status span');
@@ -288,7 +303,7 @@
       }
       if(ev.repeat)return;
       if(ev.code==='KeyT')setTrek(!walking);
-      if(ev.code==='KeyR'){setTrek(false);Object.assign(pose,data.spawn)}
+      if(ev.code==='KeyR'){setTrek(false);Object.assign(pose,spawn);phase=0;changed=true}
       if(/^(Key[FLXZBQVE])$/.test(ev.code))message('正在准备滑雪和飞行，当前可以步行');
     },options);
     window.addEventListener('keyup',ev=>{delete held[ev.code]},options);
@@ -298,7 +313,7 @@
     },options);
     canvas.addEventListener('pointermove',e=>{
       if(e.pointerId!==lookId)return;
-      lookUntil=performance.now()+3500;
+      changed=true;lookUntil=performance.now()+3500;
       const scale=1.31/Math.max(460,canvas.clientHeight);
       pose.yaw-=(e.clientX-drag.x)*scale;
       pose.pitch=clamp(pose.pitch-(e.clientY-drag.y)*scale,-1.33,1.33);
@@ -306,7 +321,7 @@
     },options);
     canvas.addEventListener('lostpointercapture',()=>{lookId=undefined},options);
     canvas.addEventListener('wheel',e=>{
-      e.preventDefault();pose.fov=clamp(pose.fov+e.deltaY*.045,32,76);
+      changed=true;e.preventDefault();pose.fov=clamp(pose.fov+e.deltaY*.045,32,76);
     },{...options,passive:false});
     function joystick(e){
       if(e.pointerId!==joyId)return;
@@ -320,7 +335,13 @@
     const release=()=>{joyId=undefined;stick.x=stick.z=0;handle.style.transform=''};
     pad.addEventListener('lostpointercapture',release,options);
     window.addEventListener('blur',()=>{release();lookId=undefined;Object.keys(held).forEach(k=>delete held[k]);setTrek(false)},options);
+    // The foreground layer has no time-dependent shaders. While standing
+    // still, leave the displayed frame intact and let the full scene use the GPU.
+    let changed=true;
+    canvas.addEventListener('webglcontextrestored',()=>{changed=true},options);
+    document.addEventListener('visibilitychange',()=>{changed=true},options);
     function resize(){
+      changed=true;
       const w=innerWidth,h=innerHeight;
       renderer.setPixelRatio(Math.min(devicePixelRatio,1.55,Math.sqrt(2304000/(w*h))));
       renderer.setSize(w,h,false);camera.aspect=w/h;
@@ -367,15 +388,17 @@
           message('前方山谷正在载入，可先在雪坡附近探索',1300);
         }
       }
+      if(t>tipUntil&&!help.hidden)help.hidden=true;
+      raf=requestAnimationFrame(draw);
+      if(!changed&&!pan&&!tilt&&!walking&&!u&&!v)return;
+      changed=false;
       camera.position.set(pose.x,ground.height(pose.x,pose.z)+pose.eye+.032+Math.sin(phase)*.018,pose.z);
       camera.rotation.set(pose.pitch,pose.yaw,0,'YXZ');
       camera.fov=360/pi*Math.atan(Math.tan(pose.fov*pi/360)*Math.min(1,Math.pow(1.9/camera.aspect,.73)));
       camera.updateProjectionMatrix();
       const descent=clamp((-pose.z-32)/54,0,1);
       sky.position.set(.12,1.72-12.2*descent*descent,8.73-12*descent);
-      if(t>tipUntil)help.hidden=true;
       renderer.render(scene,camera);
-      raf=requestAnimationFrame(draw);
     }
     draw(performance.now());
     document.getElementById('app').append(root);
@@ -403,6 +426,18 @@
         root.style.opacity=0;
         setTimeout(()=>{
           root.remove();
+          // Retire the first scene only after the full one has taken over.
+          // Its mats, maps and meshes are not shared with the full renderer.
+          const resources=new Set();
+          scene.traverse(o=>{
+            if(!o.isMesh)return;
+            if(o.isInstancedMesh)resources.add(o);
+            resources.add(o.geometry);
+            resources.add(o.material);
+            if(o.material.map)resources.add(o.material.map);
+          });
+          for(const resource of resources)resource.dispose();
+          sky.clear();scene.clear();
           renderer.dispose();renderer.forceContextLoss();
         },510);
       }

@@ -41,6 +41,17 @@ const touch = args.includes('--touch');
       console.log(result);
       assert(!result.error,result.error);
       assert(Math.hypot(before.x-result.x,before.z-result.z)<.18,'Position changed during handoff');
+      if(args.includes('--memory')){
+        // Measure the retained JS heap and backing stores, not total browser RAM.
+        await page.waitForTimeout(1400);
+        const session = cdp || await page.context().newCDPSession(page);
+        await session.send('HeapProfiler.collectGarbage');
+        const {usedSize,backingStorageSize} = await session.send('Runtime.getHeapUsage');
+        const requests = await page.evaluate(()=>performance.getEntriesByType('resource')
+          .filter(e=>e.name.startsWith(location.origin+'/')).length);
+        console.log({requests, jsHeapMiB: Math.round(usedSize/1048576),
+          backingStoresMiB: Math.round(backingStorageSize/1048576)});
+      }
       await page.keyboard.press('k');
       await page.locator('#picker').waitFor({state:'visible',timeout:4000});
     }

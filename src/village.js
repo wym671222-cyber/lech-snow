@@ -980,7 +980,8 @@ function packedSnow(str){
 const closeAssets={},closeRoots=[];
 async function decodeCloseObjects(models){
   const lumber=new Image();
-  lumber.src=grainURI;await lumber.decode();
+  lumber.src=await grainURI;await lumber.decode();
+  coniferIce["pine-full"]=await coniferIce["pine-full"];
   const oak=new T.Texture(lumber);oak.wrapS=oak.wrapT=T.RepeatWrapping;
   oak.anisotropy=8;oak.flipY=false;oak.needsUpdate=true;closeAssets.detail=oak;renderer.initTexture(oak);
   await Promise.all(Object.entries(models).map(async ([id,b64])=>{
@@ -1007,7 +1008,8 @@ async function decodeCloseObjects(models){
     const view=k=>{
       const a=gltf.accessors[k],n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type];
       const ArrayType={5126:Float32Array,5123:Uint16Array,5125:Uint32Array}[a.componentType];
-      return new T.BufferAttribute(new ArrayType(block.buffer,offset(a.bufferView)+(a.byteOffset||0),n*a.count),n);
+      // Retaining a view of the whole GLB would also keep its embedded image bytes.
+      return new T.BufferAttribute(new ArrayType(block.buffer,offset(a.bufferView)+(a.byteOffset||0),n*a.count).slice(),n);
     };
     const parts=[];
     for(const mesh of gltf.meshes)for(const pr of mesh.primitives){
@@ -1287,6 +1289,7 @@ function snowBarrier(){
  geometry.setAttribute('position',new T.Float32BufferAttribute(pile.p,3));
  geometry.setAttribute('color',new T.Float32BufferAttribute(pile.c,3));
  geometry.setIndex(pile.ix);geometry.computeVertexNormals();
+ pile.p.length=pile.c.length=pile.ix.length=0;
  const cover=new T.Mesh(geometry,driftMaterial(false));
  cover.name='Wind-deposited powder';cover.castShadow=cover.receiveShadow=true;
  g.add(cover);

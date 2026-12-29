@@ -22,7 +22,7 @@ bounce.position.set(0,2,5);scene.add(hemisphere,sunLight,bounce);
 const albumImages=new Map();
 function loadPic(name){
  const key=WINTER.key[name];
- if(!albumImages.has(key))albumImages.set(key,new Promise((ok,fail)=>{let img=new Image();img.onload=()=>ok(img);img.onerror=fail;img.src=assets[key]}));
+ if(!albumImages.has(key))albumImages.set(key,assets[key].then(src=>new Promise((ok,fail)=>{let img=new Image();img.onload=()=>ok(img);img.onerror=fail;img.src=src})));
  return albumImages.get(key)
 }
 function texture(img){let tx=new T.Texture(img);tx.flipY=false;tx.anisotropy=4;tx.needsUpdate=true;return tx}
@@ -137,7 +137,7 @@ const unpack=(()=>{
  }
  // 按分量、字节平面解开量化坐标及索引。网格的原始偏移与对齐保持不变。
  async function district(d){
-  const a=bytes(d.bin);d.bin=null;
+  const a=bytes(await d.bin);d.bin=null;
   if(check(a)!==d.pack.check)throw Error('街区数据不完整');
   const src=await inflate(a,d.pack.length,'deflate'),dest=src.slice();
   for(const p of d.meta.parts){
@@ -152,7 +152,7 @@ const unpack=(()=>{
   return dest.buffer;
  }
  async function block(record){
-  const a=bytes(record.data);record.data=null;
+  const a=bytes(await record.data);record.data=null;
   if(check(a)!==record.check)throw Error('内嵌资源不完整');
   const b=await inflate(a,record.length,'deflate');
   if(check(b)!==record.original)throw Error('二进制数据校验失败');
@@ -163,7 +163,7 @@ const unpack=(()=>{
   for(const [name,o] of Object.entries(tables)){
    if(name===(coarse?'desktop':'touch'))continue;
    try{
-    const a=bytes(o.data);o.data=null;
+    const a=bytes(await o.data);o.data=null;
     if(check(a)!==o.check)throw Error('压缩包损坏');
     const {size,n,width,stride}=o,planes=await inflate(a,n*size,'deflate');
     const data=size===2?new Uint16Array(n):new Uint32Array(n);
@@ -205,7 +205,7 @@ function yieldScene(){
  });
 }
 function atStage(ratio,title){
- arrival.phase(.70+.30*ratio,title);return yieldScene();
+ inlineResource.stage(ratio,title);return yieldScene();
 }
 function inflateRaw(s,size){
  const o=new Uint8Array(size);let p=0,q=0,b=0,n=0;
@@ -241,11 +241,11 @@ async function uploadValley(t,uri){
  finally{t.image=image;bitmap?.close()}
 }
 async function loadValley(){
- const D=window.VALLEY,z=unpack.bytes(D.bin);
+ const D=window.VALLEY,z=unpack.bytes(await D.bin);
  const b=(await unpack.inflate(z,D.size)),S={};let at=0;
  for(const [name,kind,shape] of D.head){
   const n=shape.reduce((a,c)=>a*c,1);
-  if(kind==='u1'){S[name]=b.subarray(at,at+n);at+=n;continue}
+  if(kind==='u1'){S[name]=b.slice(at,at+n);at+=n;continue}
   const a=new Int16Array(n);
   if(kind==='i2')for(let i=0;i<n;i++)a[i]=b[at+i]<<8|b[at+n+i];
   else{const w=shape[1];for(let i=0;i<n;i++){const v=b[at+i]<<8|b[at+n+i],d=(v>>>1)^-(v&1),x=i%w;a[i]=d+(i<w?(x?a[i-1]:0):x?a[i-w]+a[i-1]-a[i-w-1]:a[i-w])}}
@@ -253,7 +253,7 @@ async function loadValley(){
  }
  Object.assign(valley,S,{sk:D.skirt,NS:D.NS,NR:D.NR,RI:D.RI,R0:D.R0,R1:D.R1,cx:D.cx,cz:D.cz,g:{x:D.near[0],z:D.near[1],s:D.near[2],w:D.head[0][2][1],h:D.head[0][2][0]}});
  const H=valley.house,m=H.length/14;valley.lots=[];for(let i=0;i<m;i++){const x=H[i]*.06,z=H[m+i]*.06;if(hypot(x-valley.cx,z-valley.cz)<420)valley.lots.push([x,z,H[2*m+i],H[3*m+i],H[4*m+i]*.01+1.2,H[5*m+i]*.01+1.2])}
- const source=D.tex,im=new Image();await new Promise((ok,bad)=>{im.onload=ok;im.onerror=bad;im.src=source});D.bin=D.tex=null;
+ const source=await D.tex,im=new Image();await new Promise((ok,bad)=>{im.onload=ok;im.onerror=bad;im.src=source});D.bin=D.tex=null;
  const cap=touch?4096:renderer.capabilities.maxTextureSize;let pic=im;
  if(im.width>cap){const c=document.createElement('canvas');c.width=cap;c.height=im.height*cap/im.width;const k=c.getContext('2d');k.imageSmoothingQuality='high';k.drawImage(im,0,0,c.width,c.height);pic=c}
  const t=new T.Texture(pic);t.flipY=false;t.colorSpace=T.SRGBColorSpace;t.wrapS=T.RepeatWrapping;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=touch?4:min(12,renderer.capabilities.getMaxAnisotropy());t.needsUpdate=true;u.valleyTex.value=t;t.userData.lechFullUpload=true;await uploadValley(t,source);await yieldScene();

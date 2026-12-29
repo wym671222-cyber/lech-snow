@@ -37,6 +37,8 @@
  window.addEventListener('resize',mobileSize);
  mobileSize();
  await warmFrames();
+ // All image sources are decoded and attached to their textures.
+ inlineResource.releaseURLs();
  let stamp=performance.now();
  if(renderMode){
    startFilm();
@@ -87,6 +89,4 @@
  function animate(t){let dt=clamp((t-stamp)*.001,.001,.054);stamp=t;frame(dt);requestAnimationFrame(animate)}
  document.addEventListener('visibilitychange',()=>{if(document.hidden)audio.motion()});
  if(!renderMode)requestAnimationFrame(animate)
-})().catch(e=>{arrival.stop();window.snowWalk?.failure();window.albumError=String(e.message||e);q('wait').innerText=/不完整|校验失败|内嵌资源/.test(window.albumError)?
- '场景数据不完整，请刷新页面重试。':'请使用较新版本的浏览器打开，并开启硬件加速。';console.error(e.stack)})
-
+})().catch(inlineResource.fail);

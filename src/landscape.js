@@ -525,18 +525,17 @@ async function roadSurface(){
   res.push(end);return res
  };
  const X=axis(-10,10,-99,99,-337,337),Z=axis(-165,12,-220,77,-442,318);
- // 与 PlaneGeometry 相同的 UV、对角线、顺序与法线。避免先造一个百万点的平面再逐点覆盖。
+ // 雪面着色器按世界坐标采样，不需要逐顶点 UV。保留原三角形顺序与法线。
  const W=X.length,H=Z.length,n=W*H,g=new T.BufferGeometry();
  g.parameters={width:1,height:1,widthSegments:W-1,heightSegments:H-1};
- const P=new Float32Array(3*n),UV=new Float32Array(2*n),lane=new Float32Array(3*n);
+ const P=new Float32Array(3*n),lane=new Float32Array(3*n);
  const ground=new Float32Array(n),far=new Uint8Array(n),Y=unpack.take(touch?'touch':'desktop',W,H);
  for(let j=0;j<H;j++){
   if(j&&j%(Y?384:64)===0)await yieldScene();
-  const z=Z[j],mid=roadX(z),w=roadWidth(z),fade=sm(-8,-2,-z)*(1-sm(157,163,-z)),v=1-j/(H-1);
+  const z=Z[j],mid=roadX(z),w=roadWidth(z),fade=sm(-8,-2,-z)*(1-sm(157,163,-z));
   for(let i=0,k=j*W;i<W;i++,k++){
    const x=X[i];
    P[3*k]=x;P[3*k+1]=Y?Y[k]:heightAt(x,z);P[3*k+2]=z;
-   UV[2*k]=i/(W-1);UV[2*k+1]=v;
    lane[3*k]=x-mid;lane[3*k+1]=w;lane[3*k+2]=fade;
    // 与原先读回 position 属性一致，在 Float32 坐标上判边界。
    const tx=P[3*k],tz=P[3*k+2];
@@ -552,7 +551,7 @@ async function roadSurface(){
   if(!(far[b]&&far[c]&&far[d])){idx[used++]=b;idx[used++]=c;idx[used++]=d}
  }
  g.setIndex(new T.BufferAttribute(idx.subarray(0,used),1));
- for(const [name,arr,step] of [['position',P,3],['normal',new Float32Array(3*n),3],['uv',UV,2],
+ for(const [name,arr,step] of [['position',P,3],['normal',new Float32Array(3*n),3],
                                 ['lane',lane,3],['ground',ground,1],['snowShelter',new Float32Array(n*2),2]]){
   g.setAttribute(name,new T.BufferAttribute(arr,step));
  }
@@ -673,7 +672,21 @@ function passage(k){
 }
 
 function bakeLane(){
- const map=document.createElement('canvas');map.width=touch?2048:4096;map.height=touch?3072:6144;
+ const map=document.createElement('canvas');
+ paintLaneMap(map);
+ const mapTex=new T.CanvasTexture(map);
+ mapTex.flipY=false;mapTex.anisotropy=4;
+ param('walkMap',mapTex);
+ // These marks are static. Keep the GPU texture, not another full-size drawing
+ // surface. The seed and placements are stable, so a lost context can rebuild it.
+ mapTex.onUpdate=()=>{map.width=map.height=1};
+ renderer.domElement.addEventListener('webglcontextrestored',()=>{
+   paintLaneMap(map);
+   mapTex.needsUpdate=true;
+ });
+}
+function paintLaneMap(map){
+ map.width=touch?2048:4096;map.height=touch?3072:6144;
  const k=map.getContext('2d',{alpha:false});
  k.scale(map.width/250,map.height/342);k.translate(104,250);
  k.globalCompositeOperation='lighter';k.lineCap='round';k.lineJoin='round';
@@ -739,9 +752,7 @@ function bakeLane(){
   if(s>0&&z>-37||s<0&&z< -72&&z> -118)continue;
   soft(x,z,.115,.217,.6,'255,0,0',-roadYaw(z)+.19*s)
  }
- passage(k);bakePiste(k);paintLanes(k,soft);const mapTex=new T.CanvasTexture(map);
- mapTex.flipY=false;mapTex.anisotropy=4;
- param('walkMap',mapTex);
+ passage(k);bakePiste(k);paintLanes(k,soft);
 }
 function followLight(){
  if(!walkSky)return;
@@ -767,7 +778,7 @@ const chaletMaps={};
 async function loadExterior(){
  const images={"stone": inlineResource(70), "stoneN": inlineResource(71), "wood": inlineResource(72), "woodN": inlineResource(73), "stucco": inlineResource(74), "stuccoN": inlineResource(75), "oak": inlineResource(76), "cap": inlineResource(77), "capN": inlineResource(78)};
  await Promise.all(Object.entries(images).map(async([name,uri])=>{
-  const image=new Image();image.src=uri;await image.decode();
+  const image=new Image();image.src=await uri;await image.decode();
   const map=new T.Texture(image);
   if(!name.endsWith('N'))map.colorSpace=T.SRGBColorSpace;
   map.wrapS=map.wrapT=T.RepeatWrapping;
@@ -833,7 +844,7 @@ const lechMaps={};
 async function loadLech(){
  const D=window.LECH;D.buf=await unpack.district(D);
  await Promise.all(Object.entries(D.tex).map(async([name,uri])=>{
-  const image=new Image();image.src=uri;await image.decode();
+  const image=new Image();image.src=await uri;await image.decode();
   const map=new T.Texture(image);map.colorSpace=T.SRGBColorSpace;map.flipY=false;
   if(D.tile.includes(name))map.wrapS=map.wrapT=T.RepeatWrapping;
   map.anisotropy=touch?4:12;map.needsUpdate=true;lechMaps[name]=map;map.userData.lechFullUpload=true;renderer.initTexture(map);await yieldScene()
@@ -993,7 +1004,7 @@ function raiseLech(village,snowMat){
    for(let i=0;i<e.n;i++)access[i]=c[4*i+3];
    g.setAttribute('skyFraction',new T.BufferAttribute(access,1,true));
   }
-  g.setIndex(new T.BufferAttribute(new Uint32Array(ix),1));g.computeVertexNormals();g.computeBoundingSphere();
+  g.setIndex(new T.BufferAttribute(e.n<=65535?new Uint16Array(ix):new Uint32Array(ix),1));g.computeVertexNormals();g.computeBoundingSphere();
   if(snow){                                                       // 相邻雪面共点处合并法线，屋脊与斜脊的雪连成一片
    const N=g.attributes.normal.array,at=new Map();
    for(let i=0;i<e.n;i++){const k=q[3*i]*4294967296+q[3*i+1]*65536+q[3*i+2],a=at.get(k);a?a.push(i):at.set(k,[i])}
@@ -1034,7 +1045,7 @@ function lechColliders(place,D){
 const hill={};
 param('slopeTex',null);param('slopeKeep',null);param('pisteAt',new T.Vector4());param('pisteTo',new T.Vector4());
 async function loadSlope(){
- const D=window.SLOPE,z=unpack.bytes(D.bin);
+ const D=window.SLOPE,z=unpack.bytes(await D.bin);
  const b=(await unpack.inflate(z,D.size));let at=0;
  for(const [name,kind,[rows,w]] of D.head){
   const n=rows*w;if(kind==='u1'){hill[name]=b.slice(at,at+n);at+=n;continue}
@@ -1043,7 +1054,7 @@ async function loadSlope(){
  }
  Object.assign(hill,{x:D.x,z:D.z,s:D.s,w:D.w,n:D.h,x1:D.x+(D.w-1)*D.s,z1:D.z+(D.h-1)*D.s,river:D.river});
  hill.runs=D.runs.map(({name,p})=>{const m=p.length;let s=0;return {name,p,t:p.map((a,i)=>{const b=p[min(m-1,i+1)],c=p[max(0,i-1)],x=b[0]-c[0],z=b[1]-c[1],l=hypot(x,z);return [x/l,z/l]}),s:p.map((a,i)=>i?s+=hypot(a[0]-p[i-1][0],a[1]-p[i-1][1]):0)}});
- const im=new Image();im.src=D.tex;await im.decode();D.bin=D.tex=null;let pic=im;
+ const im=new Image();im.src=await D.tex;await im.decode();D.bin=D.tex=null;let pic=im;
  if(touch){pic=document.createElement('canvas');pic.width=im.width>>1;pic.height=im.height>>1;const k=pic.getContext('2d');k.imageSmoothingQuality='high';k.drawImage(im,0,0,pic.width,pic.height)}
  const t=new T.Texture(pic);t.flipY=false;t.colorSpace=T.SRGBColorSpace;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=touch?4:min(12,renderer.capabilities.getMaxAnisotropy());t.needsUpdate=true;u.slopeTex.value=t;t.userData.lechFullUpload=true;renderer.initTexture(t);await yieldScene();
  const mask=new Uint8Array(4*hill.keep.length);for(let i=0;i<hill.keep.length;i++){const x=hill.x+(i%hill.w+.5)*(hill.x1-hill.x)/hill.w,z=hill.z+(floor(i/hill.w)+.5)*(hill.z1-hill.z)/hill.n;const q=x<240&&z>-420?riverNear(x,z):{d:99,side:-1},d=q.d;mask.set([hill.keep[i],hill.fix[i],q.side>0&&d<170?0:255*clamp((d-8.6)/6,0,1),x>-50?255*clamp(d/12,0,1):255],4*i)}      // b：护栏以外、村子这一侧不压雪；a：离河远近，河道两侧改由细雪面与河面呈现
@@ -1578,10 +1589,10 @@ function paintLanes(k,soft){
 }
 // ---- 道具：CC0 模型（盖布的车、桌椅、桶、梯……）加自制的木柴、路牌、雪板架、栅栏、雪堆；同一张贴图，按地点合并 ----
 async function loadProps(){
- const D=window.PROPS,z=unpack.bytes(D.bin);const b=(await unpack.inflate(z,D.size)).buffer,kit=life.kit={};
+ const D=window.PROPS,z=unpack.bytes(await D.bin);const b=(await unpack.inflate(z,D.size)).buffer,kit=life.kit={};
  const open=e=>{const q=new Uint16Array(b,e.p,3*e.n),v=new Int8Array(b,e.v,4*e.n),P=new Float32Array(3*e.n),N=new Float32Array(3*e.n);for(let i=0;i<e.n;i++)for(let j=0;j<3;j++){P[3*i+j]=e.lo[j]+q[3*i+j]*e.s[j];N[3*i+j]=v[4*i+j]/127}const t=e.t===undefined?null:new Uint16Array(b,e.t,2*e.n);return {P,N,U:t&&Float32Array.from(t,k=>k/65535),K:e.k===undefined?null:new Uint8Array(b,e.k,2*e.n),I:new Uint16Array(b,e.i,e.m)}};
  for(const [k,e] of Object.entries(D.item))kit[k]={body:open(e.body),snow:e.snow&&open(e.snow),hull:e.hull,lo:e.lo,hi:e.hi,wheel:e.wheel};
- const pic=async(src,srgb)=>{const im=new Image();im.src=src;await im.decode();const t=new T.Texture(im);t.flipY=false;if(srgb)t.colorSpace=T.SRGBColorSpace;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=touch?4:8;t.needsUpdate=true;t.userData.lechFullUpload=true;renderer.initTexture(t);return t};
+ const pic=async(src,srgb)=>{const im=new Image();im.src=await src;await im.decode();const t=new T.Texture(im);t.flipY=false;if(srgb)t.colorSpace=T.SRGBColorSpace;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=touch?4:8;t.needsUpdate=true;t.userData.lechFullUpload=true;renderer.initTexture(t);return t};
  const mat=life.mat=new T.MeshStandardMaterial({map:await pic(D.tex,true),normalMap:await pic(D.nor,false),vertexColors:true,roughness:.80,metalness:0});lechWallMaterial(mat,0,0);
  life.snow=new T.MeshStandardMaterial({vertexColors:true,roughness:1});lechSnowMaterial(life.snow);D.bin=D.tex=D.nor=null
 }
@@ -1777,11 +1788,15 @@ async function buildLife(){
   for(const s of [-1,1])for(const [y0,y1,v0,v1] of [[.326,.45,.46,.46],[.45,1.312,.995,.445],[1.312,1.436,.46,.46]]){const f=(u,v)=>v0===v1?TILE(2,4,.03,.46):TILE(2,4,u,v);lifeFace(g,[q(-.385,y0,s),q(.385,y0,s),q(.385,y1,s),q(-.385,y1,s)],[f(.006,v0),f(.494,v0),f(.494,v1),f(.006,v1)])}}table&&lifeProp(g,'桌',...table);for(const c of chairs||[])lifeProp(g,'椅',...c);broom&&lifeProp(g,'扫帚',...broom);box&&lifeProp(g,'花箱',...box)}
  for(const e of life.groups){for(const [k,b,mat] of [['村景道具',e.hard,life.mat],['村景积雪',e.soft,life.snow]]){if(!b.I.length)continue;const q=new T.BufferGeometry();q.setAttribute('position',new T.BufferAttribute(new Float32Array(b.P),3));q.setAttribute('normal',new T.BufferAttribute(new Float32Array(b.N),3));q.setAttribute('color',new T.BufferAttribute(new Float32Array(b.K),3));if(b.U)q.setAttribute('uv',new T.BufferAttribute(new Float32Array(b.U),2));q.setIndex(new T.BufferAttribute(new Uint32Array(windRight(b.P,b.N,b.I)),1));const m=new T.Mesh(q,mat);m.name=k+' '+e.name;m.castShadow=m.receiveShadow=true;q.computeBoundingSphere();wayside.add(m);if(!/^河岸/.test(e.name))(life.far||=[]).push(m)}
   for(const q of e.ground||[]){const m=new T.Mesh(q,terrain.material);m.name='清雪堆 '+e.name;m.castShadow=m.receiveShadow=true;q.computeBoundingSphere();wayside.add(m);(life.far||=[]).push(m)}}
+ // 各组的顶点和索引已经复制到网格，远近切换使用 life.far 中的网格。
+ life.groups.length=0;
  await yieldScene();
  houseDrifts();
  // 河里的石头
  for(const kind of ['石甲','石乙']){const l=life.rocks.filter(q=>q.k===kind),e=life.kit[kind];for(const [src,mat,n] of [[e.body,life.mat,'河石'],[e.snow,life.snow,'河石积雪']]){const q=new T.BufferGeometry();q.setAttribute('position',new T.BufferAttribute(src.P,3));q.setAttribute('normal',new T.BufferAttribute(src.N,3));if(src.U)q.setAttribute('uv',new T.BufferAttribute(src.U,2));q.setAttribute('color',new T.BufferAttribute(new Float32Array(src.P.length).fill(1),3));q.setIndex(new T.BufferAttribute(src.I,1));const m=new T.InstancedMesh(q,mat,l.length),M=new T.Matrix4(),c=new T.Color();l.forEach((r,i)=>{M.makeRotationY(r.a).scale(new V(r.s,r.s*(.85+.3*treeHash(r.x,r.z,1)),r.s)).setPosition(r.x,r.y,r.z);m.setMatrixAt(i,M);m.setColorAt(i,c.setScalar(src.U?r.tint:1))});m.name=n+' '+kind;m.castShadow=m.receiveShadow=true;m.computeBoundingSphere();scene.add(m)}
   for(const r of l){const M=new T.Matrix4().makeRotationY(r.a).scale(new V(r.s,r.s,r.s)).setPosition(r.x,r.y,r.z);hullOf(e.hull[0].map(p=>new V(...p).applyMatrix4(M)))}}
+ // 河石仍由 BufferAttribute 持有自己的视图，其余模型模板已用完。
+ life.kit=null;
 }
 // 载入时把每一种会投影的材质组合缩成一点先画几遍，以后走到哪里都不会因为临时编译阴影着色器顿一下。
 // 第一遍阴影画在灯光就位之前，编出来的程序之后用不上，所以第一遍之后让材质重编一次，画满三遍再撤；共用的深度材质只有实例化状态变了才会换程序，每一种前面先插一个相反的
@@ -2147,7 +2162,7 @@ const round2=x=>Math.round(x);
 // ---- 云杉 ----
 const lechTrees={rows:[],near:[],tex:{}};
 async function loadSpruce(){
- for(const [k,uri] of Object.entries(window.LECH.spruce)){const im=new Image();im.src=uri;await im.decode();let src=im;if(touch){const w=im.width/2,h=im.height/2;try{src=await createImageBitmap(im,{resizeWidth:w,resizeHeight:h,resizeQuality:'high',premultiplyAlpha:'none'})}catch{src=document.createElement('canvas');src.width=w;src.height=h;const c=src.getContext('2d');c.imageSmoothingQuality='high';c.drawImage(im,0,0,w,h)}}      // 先用位图缩小：画布会把透明处的颜色抹成黑，枝叶边上就有一圈黑边
+ for(const [k,uri] of Object.entries(window.LECH.spruce)){const im=new Image();im.src=await uri;await im.decode();let src=im;if(touch){const w=im.width/2,h=im.height/2;try{src=await createImageBitmap(im,{resizeWidth:w,resizeHeight:h,resizeQuality:'high',premultiplyAlpha:'none'})}catch{src=document.createElement('canvas');src.width=w;src.height=h;const c=src.getContext('2d');c.imageSmoothingQuality='high';c.drawImage(im,0,0,w,h)}}      // 先用位图缩小：画布会把透明处的颜色抹成黑，枝叶边上就有一圈黑边
  const t=new T.Texture(src);t.flipY=false;t.generateMipmaps=true;t.minFilter=T.LinearMipmapLinearFilter;t.anisotropy=4;if(k==='c')t.colorSpace=T.SRGBColorSpace;t.needsUpdate=true;lechTrees.tex[k]=t;t.userData.lechFullUpload=true;renderer.initTexture(t);await yieldScene();}
  window.LECH.spruce=null;
 }
@@ -2289,8 +2304,6 @@ function plantSpruces(){
  wood.traverse(o=>{const k=o.name.match(/^Alpine approach ([0-7])$/);if(!k)return;o.visible=false;if(lechTrees['k'+k[1]])return;lechTrees['k'+k[1]]=1;
   for(let i=0;i<o.count;i++){o.getMatrixAt(i,M);M.decompose(P,Q,K);E.setFromQuaternion(Q,'YXZ');const r=spruceRow({x:P.x,y:P.y,z:P.z,h:K.y*10},treeShed(P.x,P.z));r.yaw=E.y;r.m=rowMatrix(r);rows.push(r)}});
  lechTrees.rows=rows;const wild=valleyForest();
- // 原版的远圈雪原与交叉片整体退场
- for(const n of ['Lech • fir stands','Lech • alpine meadows']){const o=wood.getObjectByName(n);if(o)o.visible=false}
  lechTrees.wild=wild.length;lechTrees.all=[...rows,...wild];for(const r of lechTrees.hillRows)r.at+=rows.length;
  lechTrees.cards=cardMesh([...rows,...wild],lechTrees.mat=cardMaterial(false),'Lech • 云杉（图集）');lechTrees.cards.renderOrder=1;scene.add(lechTrees.cards);
  lechTrees.cast=cardMesh(rows,cardMaterial(true),'阴影云杉');
@@ -4219,6 +4232,9 @@ async function buildWalkVillage(group){
    const mesh=new T.Mesh(geo,g.mat);mesh.name=g.name;
    mesh.castShadow=g.cast;mesh.receiveShadow=g!==glass;
    village.add(mesh);
+   // 材质回调会保留批次对象。Three.js 已复制普通数组，可释放建模时的副本。
+   g.p.length=g.c.length=g.uv.length=g.i.length=0;
+   if(g.local)g.local.length=g.size.length=g.spot.length=0;
  }
  group.userData.chimneys=outlets;
  return outlets;
@@ -4456,7 +4472,7 @@ function buildWalkProps(group){
  draw(snow,driftMaterial(false),'Powder • caps and shoulders');
 }
 
-let initialCover,trackMat,trace,bits=[],sparks,flurry,floating,powder,fresh=0;
+let trackMat,trace,bits=[],sparks,flurry,floating,powder,fresh=0;
 const field=22,res=renderMode?3072:touch?1536:2048,unit=res/field,trail=[];
 const snowPrints=new Map();
 // R is broad compression for the vertex pass, G describes tread
@@ -4572,8 +4588,6 @@ async function addTerrain(){
  trackMat=new T.CanvasTexture(cn);trackMat.flipY=false;trackMat.generateMipmaps=false;
  trackMat.minFilter=T.LinearFilter;trackMat.magFilter=T.LinearFilter;
  param('walkOrigin',new T.Vector2(0,6));
- initialCover=document.createElement('canvas');initialCover.width=initialCover.height=res;
- initialCover.getContext('2d').drawImage(cn,0,0);
  param('marks',trackMat);param('snowGrain',snowMicrotexture());param('snowing',0.);
  const mat=new T.MeshLambertMaterial({color:0xffffff});
  mat.onBeforeCompile=shade=>{

@@ -755,7 +755,8 @@ const sequence=[];
 function startFilm(){
  if(film)return;
  if(!renderMode)beforeTour={physics:savedBody(),uphill,mask:trace.getImageData(0,0,res,res),tracks:trail.slice(),fresh,now,player:{...player},view:{...view},zoom:fovWanted,hiddenHud,seatReturn};
- trace.drawImage(initialCover,0,0);trail.length=0;trackMat.needsUpdate=true;bits.length=0;
+ trace.save();trace.fillStyle='#000';trace.fillRect(0,0,res,res);trace.restore();
+ trail.length=0;trackMat.needsUpdate=true;bits.length=0;
  home();film=true;now=0;cut=0;events.length=0;player.phase=.69;
  liveStart=mode;mode=0;if(!renderMode)audio.enterFilm?.();weather(0,true);fresh=false;q('snow').classList.remove('on');
  overlay=document.createElement('canvas');

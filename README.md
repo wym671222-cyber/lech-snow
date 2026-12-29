@@ -59,7 +59,7 @@
 
 ## 打开与运行
 
-- [在线版](https://wym671222-cyber.github.io/lech-snow/)无需注册或安装。首批程序与雪坡数据合计约 1.31 MB（未计 HTTP 压缩），可在约 112 × 142 米的雪坡上步行、环视、碰撞。雪道、飞行、天气、音效和整个村庄在后台加载，全部数据约 41–44 MB。网络较慢时请留意右上角进度。再次进入可利用浏览器缓存。
+- [在线版](https://wym671222-cyber.github.io/lech-snow/)无需注册或安装。首批程序与雪坡数据合计约 1.32 MB（未计 HTTP 压缩），可在约 112 × 142 米的雪坡上步行、环视、碰撞。雪道、飞行、天气、音效和整个村庄在后台加载，全部数据约 41–44 MB。网络较慢时请留意右上角进度。再次进入可利用浏览器缓存。
 - 请使用支持 WebGL 2 和硬件加速的浏览器。如果聊天应用里打不开，复制链接到系统浏览器。如果完整场景下载失败，已打开的雪坡仍可漫步，联网后可点「重新加载」。缺少解压支持的浏览器会直接加载完整场景。
 - 本地运行时下载或克隆本仓库，在仓库根目录执行下方命令，再打开 [127.0.0.1:8000](http://127.0.0.1:8000/)。网页要读取同目录的场景资源，双击 HTML 无法在本地加载它们。
 
@@ -70,12 +70,14 @@ python3 -m http.server 8000 --bind 127.0.0.1
 <details>
 <summary>项目结构与维护</summary>
 
-- `index.html` 包含入口、载入界面和资源清单。`src/loader.js` 并发读取同站资源，校验大小和摘要，失败时单独重试。
+- `index.html` 包含入口、载入界面和资源清单。`src/loader.js` 让下载和场景装配并行。每个模块只等待自己所需的文件。合包和单项都要校验，合包失效时自动改走原文件。
+- `assets/entry.js`、`assets/approach.pack` 和 `assets/village.pack` 由 `tools/manifest.py` 生成。编辑 `src/` 中的源码和独立素材后，请重新生成并一起提交。合包只收录两个设备档位共用的小文件，正常访问只下载一份。
 - `assets/` 存放场景纹理、几何数据和物理引擎的二进制数据。`docs/` 只放展示截图。
 - `src/engine.js`、`landscape.js`、`forest.js` 和 `village.js` 绘制场景。`ski.js` 和 `controls.js` 处理滑行与输入，`audio.js` 和 `film.js` 处理声音与放映。
 - 修改脚本或替换资源后，运行 `python3 tools/manifest.py` 更新入口中的版本与完整性校验，再运行 `python3 tools/manifest.py --check`。在线版由 GitHub Pages 托管，[Ross 的个人主页](https://aiross.wang/#explore) 提供介绍与试玩入口。游玩无需安装前端依赖。
 - `src/walk.js` 和 `src/walk-ground.js` 负责首段步行与碰撞。更改地形、植被、道路、碰撞或建筑后，先更新清单并启动上面的本地服务器。在已安装 Playwright 和 Chromium 的开发环境中运行 `LECH_LOCAL=http://127.0.0.1:8000/ node tools/bake.cjs`，它通过 `tools/walk-data.cjs` 从完整版提取地形、路线与碰撞，并把同一场景的视图和树木写入 `assets/walk.bin`。再更新并校验清单。可用 `?full=1` 跳过快速步行，对比原场景。
 
 - 首次访问测速也使用 Playwright。在本地服务器运行时执行 `node tools/check-walk.cjs`，或追加已部署的网址。脚本用新浏览器记录首次按键产生位移、完整场景就绪的时间，检查切换位置和选道面板。追加 `--touch` 模拟触屏摇杆，`--quick` 只测首次移动。首次移动用时达到 10 秒时测试会报错。
+- 使用 `node tools/check-walk.cjs --memory` 复测完整场景就绪后的内存。脚本会等待首段场景释放，触发一次垃圾回收，再报告 JavaScript 堆、外部缓冲区和同站资源请求数。前两项不含全部浏览器和显存开销。
 
 </details>
